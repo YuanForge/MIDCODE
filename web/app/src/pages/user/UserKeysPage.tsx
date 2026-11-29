@@ -14,7 +14,6 @@ import { CreatedKeyDialog } from '@/pages/user/keys/CreatedKeyDialog'
 import { CreateKeyDialog } from '@/pages/user/keys/CreateKeyDialog'
 import { DeleteKeyDialog } from '@/pages/user/keys/DeleteKeyDialog'
 import { KeyTable } from '@/pages/user/keys/KeyTable'
-import { RenameKeyDialog } from '@/pages/user/keys/RenameKeyDialog'
 
 /** The ids of a key's model groups, in call order. */
 function orderedGroupIds(item?: ApiKeyRecord) {
@@ -49,10 +48,6 @@ export function UserKeysPage() {
   const [bindingSaving, setBindingSaving] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [pendingDeleteId, setPendingDeleteId] = useState<number | undefined>()
-  const [renameKey, setRenameKey] = useState<ApiKeyRecord>()
-  const [renameName, setRenameName] = useState('')
-  const [renameError, setRenameError] = useState('')
-  const [renameSaving, setRenameSaving] = useState(false)
 
   // A key can still be bound to a group that is no longer offered, so the editor merges those bindings in.
   const bindingGroups = useMemo(() => {
@@ -134,28 +129,6 @@ export function UserKeysPage() {
     }
   }
 
-  function openRename(item: ApiKeyRecord) {
-    setRenameKey(item)
-    setRenameName(item.name || '')
-    setRenameError('')
-  }
-
-  async function saveRename() {
-    if (!renameKey?.id || !renameName.trim() || renameSaving) return
-    setRenameSaving(true)
-    setRenameError('')
-    try {
-      await userApi.renameApiKey(renameKey.id, renameName.trim())
-      toast.success('API 密钥名称已更新')
-      setRenameKey(undefined)
-      reload()
-    } catch (err) {
-      setRenameError(getApiErrorMessage(err))
-    } finally {
-      setRenameSaving(false)
-    }
-  }
-
   function copyText(text: string) {
     void copyToClipboard(text, {
       successMessage: '密钥已复制',
@@ -181,7 +154,7 @@ export function UserKeysPage() {
         </Alert>
       ) : null}
 
-      <KeyTable keys={keys} loading={loading} onBind={openBindings} onRename={openRename} onDelete={setPendingDeleteId} />
+      <KeyTable keys={keys} loading={loading} onBind={openBindings} onRenamed={reload} onDelete={setPendingDeleteId} />
 
       <CreateKeyDialog
         open={createOpen}
@@ -213,7 +186,6 @@ export function UserKeysPage() {
         onClose={() => setPendingDeleteId(undefined)}
         onConfirm={() => void executeDelete()}
       />
-      <RenameKeyDialog open={Boolean(renameKey)} name={renameName} error={renameError} saving={renameSaving} onChange={setRenameName} onClose={() => setRenameKey(undefined)} onSave={() => void saveRename()} />
     </>
   )
 }

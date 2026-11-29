@@ -1,3 +1,7 @@
+import { useState } from 'react'
+import { Input } from '@/components/ui/input'
+import { getApiErrorMessage } from '@/lib/api/http'
+import { userApi } from '@/lib/api/user'
 import { Popover } from 'radix-ui'
 import { CCSwitchImport } from '../CCSwitchImport'
 import { KeyRoundIcon, PencilIcon, Trash2Icon } from 'lucide-react'
@@ -64,13 +68,13 @@ export function KeyTable({
   keys,
   loading,
   onBind,
-  onRename,
+  onRenamed,
   onDelete,
 }: {
   keys: ApiKeyRecord[]
   loading: boolean
   onBind: (item: ApiKeyRecord) => void
-  onRename: (item: ApiKeyRecord) => void
+  onRenamed: () => void
   onDelete: (id: number | undefined) => void
 }) {
   return (
@@ -115,12 +119,7 @@ export function KeyTable({
                     <TableRow key={item.id ?? index}>
                       <TableCell>
                         <div className='flex w-48 flex-col gap-0.5'>
-                          <div className='flex min-w-0 items-center gap-1'>
-                            <span className='truncate font-medium text-foreground' title={name}>{name}</span>
-                            <Button variant='ghost' size='icon-xs' className='shrink-0 text-muted-foreground' title='修改名称' aria-label={`修改「${name}」的名称`} onClick={() => onRename(item)}>
-                              <PencilIcon aria-hidden='true' />
-                            </Button>
-                          </div>
+                          <KeyName item={item} onSaved={onRenamed} />
                           {used ? <span className='text-xs text-muted-foreground'>{used}</span> : null}
                         </div>
                       </TableCell>
@@ -203,4 +202,61 @@ function GroupSummary({ item }: { item: ApiKeyRecord }) {
       </Popover.Content>
     </Popover.Portal>
   </Popover.Root>
+}
+
+function KeyName({ item, onSaved }: { item: ApiKeyRecord; onSaved: () => void }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const name = item.name || '未命名'
+
+  async function save() {
+    if (saving || !item.id || draft === null) return
+    const next = draft.trim()
+    if (!next) {
+      setError('请输入密钥名称')
+      return
+    }
+    if (next === item.name) {
+      setDraft(null)
+      return
+    }
+    setSaving(true)
+    try {
+      await userApi.renameApiKey(item.id, next)
+      setDraft(null)
+      onSaved()
+    } catch (err) {
+      setError(getApiErrorMessage(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (draft !== null) return (
+    <>
+      <Input autoFocus aria-label='密钥名称' maxLength={64} value={draft} readOnly={saving}
+        onFocus={(event) => event.currentTarget.select()}
+        onChange={(event) => { setDraft(event.target.value); setError('') }}
+        onKeyDown={(event) => {
+          if (saving || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+          if (event.key === 'Escape') setDraft(null)
+          if (event.key === 'Enter' && !event.repeat) {
+            event.preventDefault()
+            void save()
+          }
+        }}
+      />
+      {error && <span role='alert' className='text-xs text-destructive'>{error}</span>}
+    </>
+  )
+  return (
+    <div className='flex min-w-0 items-center gap-1'>
+      <span className='truncate font-medium text-foreground' title={name}>{name}</span>
+      <Button variant='ghost' size='icon-xs' className='shrink-0 text-muted-foreground' title='修改名称'
+        aria-label={`修改「${name}」的名称`} onClick={() => { setError(''); setDraft(item.name ?? '') }}>
+        <PencilIcon aria-hidden='true' />
+      </Button>
+    </div>
+  )
 }
