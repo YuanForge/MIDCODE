@@ -163,6 +163,32 @@ func (h *AuthHandler) ReplaceAPIKeyModelGroups(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"groups": groups})
 }
 
+// PATCH /user/apikeys/:id
+func (h *AuthHandler) RenameAPIKey(c *gin.Context) {
+	userID := c.MustGet("user_id").(int64)
+	keyID, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
+	if err != nil || keyID <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID 格式错误"})
+		return
+	}
+	var req struct {
+		Name string `json:"name" binding:"required,max=64"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := service.RenameAPIKey(c.Request.Context(), userID, keyID, req.Name); err != nil {
+		if errors.Is(err, service.ErrAPIKeyNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "API Key 不存在"})
+			return
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "API Key 名称已更新"})
+}
+
 type apiKeySpendStats struct {
 	TotalConsumed int64
 	TodayConsumed int64

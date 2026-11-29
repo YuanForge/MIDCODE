@@ -326,6 +326,8 @@ export const userApi = {
     http.put<{ groups?: ApiKeyModelGroupBinding[] }>(`/user/apikeys/${id}/model-groups`, { group_ids: groupIds }),
   deleteApiKey: (id: number) =>
     http.delete<Record<string, unknown>>(`/user/apikeys/${id}`),
+  renameApiKey: (id: number, name: string) =>
+    http.patch<Record<string, unknown>>(`/user/apikeys/${id}`, { name }),
   listChannels: () =>
     http.get<{ channels?: UserChannel[] } | UserChannel[]>('/user/channels'),
   getModelAvailability: () =>

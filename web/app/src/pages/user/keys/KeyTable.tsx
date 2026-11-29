@@ -64,11 +64,13 @@ export function KeyTable({
   keys,
   loading,
   onBind,
+  onRename,
   onDelete,
 }: {
   keys: ApiKeyRecord[]
   loading: boolean
   onBind: (item: ApiKeyRecord) => void
+  onRename: (item: ApiKeyRecord) => void
   onDelete: (id: number | undefined) => void
 }) {
   return (
@@ -156,6 +158,10 @@ export function KeyTable({
                       </TableCell>
                       <TableCell className='text-right'>
                         <CCSwitchImport selectedId={String(item.id)} keys={[{ id: String(item.id), name: item.name || '未命名密钥', key: item.viewable ? (item.raw_key ?? item.key ?? '') : '', unavailable: !item.viewable || item.is_active === false || item.needs_group_binding === true || !(item.raw_key || item.key) }]} />
+                        <Button variant='ghost' size='sm' className='text-muted-foreground hover:text-foreground' onClick={() => onRename(item)}>
+                          <PencilIcon data-icon='inline-start' />
+                          改名
+                        </Button>
                         <Button
                           variant='ghost'
                           size='sm'

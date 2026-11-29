@@ -362,6 +362,25 @@ func DeleteAPIKey(ctx context.Context, userID, keyID int64) error {
 	return finishAPIKeyMutation(ctx, apiKey.KeyHash, affected, err, deleteAPIKeyCache)
 }
 
+// RenameAPIKey updates only the display name of a key owned by the user.
+func RenameAPIKey(ctx context.Context, userID, keyID int64, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return fmt.Errorf("api key name is required")
+	}
+	if len([]rune(name)) > 64 {
+		return fmt.Errorf("api key name is too long")
+	}
+	affected, err := db.Engine.Where("id = ? AND user_id = ?", keyID, userID).Cols("name").Update(&model.APIKey{Name: name})
+	if err != nil {
+		return fmt.Errorf("rename API key: %w", err)
+	}
+	if affected == 0 {
+		return ErrAPIKeyNotFound
+	}
+	return nil
+}
+
 func RevokeAPIKey(ctx context.Context, keyID int64) error {
 	apiKey := &model.APIKey{}
 	found, err := db.Engine.ID(keyID).Cols("id", "key_hash").Get(apiKey)
