@@ -37,6 +37,15 @@ export function UserTutorialPage() {
           {['用 CC Switch 导入', '手动填写配置'].map((label, index) => <button key={label} type="button" aria-pressed={manual === Boolean(index)} onClick={() => setManual(Boolean(index))} className="rounded-full border px-4 py-2 text-sm aria-pressed:bg-primary aria-pressed:text-primary-foreground">{label}</button>)}
         </div>
         {manual ? <Step title="2 · 填好客户端里的三个字段" picture="fields">
+          <div className="space-y-2 rounded-xl border p-4">
+            <a className={link} href="/templates/codex/config.toml" download="config.toml">下载 Codex CLI 基础模板（config.toml）</a>
+            <ol className={list}>
+              <li>将文件放到用户目录的 <code>.codex</code> 文件夹。Windows 可在资源管理器地址栏输入 <code>%USERPROFILE%\.codex</code>。已有配置时，合并模板里的字段。</li>
+              <li>模板默认使用 <code>gpt-6.2-sol</code>。如使用其他 Responses 模型，请将 <code>model</code> 改为密钥分组支持的模型 ID。</li>
+              <li>在 PowerShell 运行下面两行，按提示粘贴你的 MidCode 密钥，在同一窗口启动 Codex。</li>
+            </ol>
+            <pre className="overflow-x-auto rounded-lg bg-muted p-3 text-xs"><code>{'$env:MIDCODE_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "MidCode API Key" -AsSecureString)).Password\ncodex'}</code></pre>
+          </div>
           <p>打开客户端的供应商设置，选择与模型相符的协议。</p>
           <dl className="space-y-2 text-sm leading-relaxed">
             <dt className="font-semibold">API 地址（Base URL）</dt>

@@ -1,0 +1,9 @@
+# 示例模型。若密钥分组使用其他 Responses 模型，请填写对应的完整模型 ID。
+model = "gpt-6.2-sol"
+model_provider = "midcode"
+
+[model_providers.midcode]
+name = "MidCode"
+base_url = "https://midcode.cc/v1"
+wire_api = "responses"
+env_key = "MIDCODE_API_KEY"
