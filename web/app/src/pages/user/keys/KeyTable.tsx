@@ -115,9 +115,12 @@ export function KeyTable({
                     <TableRow key={item.id ?? index}>
                       <TableCell>
                         <div className='flex w-48 flex-col gap-0.5'>
-                          <span className='truncate font-medium text-foreground' title={name}>
-                            {name}
-                          </span>
+                          <div className='flex min-w-0 items-center gap-1'>
+                            <span className='truncate font-medium text-foreground' title={name}>{name}</span>
+                            <Button variant='ghost' size='icon-xs' className='shrink-0 text-muted-foreground' title='修改名称' aria-label={`修改「${name}」的名称`} onClick={() => onRename(item)}>
+                              <PencilIcon aria-hidden='true' />
+                            </Button>
+                          </div>
                           {used ? <span className='text-xs text-muted-foreground'>{used}</span> : null}
                         </div>
                       </TableCell>
@@ -158,10 +161,6 @@ export function KeyTable({
                       </TableCell>
                       <TableCell className='text-right'>
                         <CCSwitchImport selectedId={String(item.id)} keys={[{ id: String(item.id), name: item.name || '未命名密钥', key: item.viewable ? (item.raw_key ?? item.key ?? '') : '', unavailable: !item.viewable || item.is_active === false || item.needs_group_binding === true || !(item.raw_key || item.key) }]} />
-                        <Button variant='ghost' size='sm' className='text-muted-foreground hover:text-foreground' onClick={() => onRename(item)}>
-                          <PencilIcon data-icon='inline-start' />
-                          改名
-                        </Button>
                         <Button
                           variant='ghost'
                           size='sm'
