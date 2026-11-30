@@ -54,7 +54,7 @@ export function LogTable({
             <TableHead className={cn('text-right', compact && 'hidden')}>单价 / 1M</TableHead>
             <TableHead className='text-right'>消耗积分</TableHead>
             <TableHead>状态</TableHead>
-            <TableHead className={cn('text-right', compact && 'hidden')}>操作</TableHead>
+            <TableHead className={cn('text-center', compact && 'hidden')}>操作</TableHead>
           </TableRow>
         </TableHeader>
         {loading ? (
@@ -155,7 +155,7 @@ export function LogTable({
                     <TableCell>
                       <LogStatus status={row.status} />
                     </TableCell>
-                    <TableCell className={cn('text-right', compact && 'hidden')}>
+                    <TableCell className={cn('text-center'', compact && 'hidden')}>
                       <Button
                         variant='ghost'
                         size='sm'
