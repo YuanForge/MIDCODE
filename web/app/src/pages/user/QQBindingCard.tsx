@@ -14,10 +14,10 @@ export function QQBindingCard() {
  if(busy)return
  const qq=input.trim();if(!remove&&!/^[1-9][0-9]{4,19}$/.test(qq)){setFailure('请输入5至20位数字QQ号，不能以0开头');return}
  setBusy(true);setFailure('');setMessage('')
- try{if(remove)await api.delete('/user/qq-binding');else await api.put('/user/qq-binding',{qq});setInput('');setConfirm(false);setMessage(remove?'QQ已解绑':'申请已提交，请在15分钟内到群767281836发送 @机器人 绑定');reload()}
+ try{if(remove)await api.delete('/user/qq-binding');else await api.put('/user/qq-binding',{qq});setInput('');setConfirm(false);setMessage(remove?'QQ已解绑':'申请已提交，请于 15 分钟内在指定 QQ 群发送 @机器人 绑定');reload()}
  catch(err){setFailure(getApiErrorMessage(err))}finally{setBusy(false)}
  }
- return <PageSection title="绑定 QQ" description="填写 QQ 后，请在15分钟内到群 767281836 发送「@机器人 绑定」完成验证。绑定后在同一群发送「@机器人 查询」查看余额和消费。">
+ return <PageSection title="绑定 QQ" description="填写 QQ 后，请于 15 分钟内在指定 QQ 群发送「@机器人 绑定」完成验证。绑定后在同一群发送「@机器人 查询」查看余额和消费。">
  <div className="flex flex-col gap-3">
  {loading?<p role="status">正在加载QQ绑定…</p>:error?<Alert variant="destructive"><AlertDescription>{error}<Button onClick={reload}>重试</Button></AlertDescription></Alert>:<>
  <p>当前 QQ：<strong>{data.qq||'未绑定'}</strong>{data.qq?(data.verified?'（已绑定）':data.status==='expired'?'（申请已过期，请重新提交）':'（待群内验证）'):''}</p>
