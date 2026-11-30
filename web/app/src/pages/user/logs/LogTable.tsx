@@ -155,7 +155,7 @@ export function LogTable({
                     <TableCell>
                       <LogStatus status={row.status} />
                     </TableCell>
-                    <TableCell className={cn('text-center'', compact && 'hidden')}>
+                    <TableCell className={cn('text-center', compact && 'hidden')}>
                       <Button
                         variant='ghost'
                         size='sm'
