@@ -74,7 +74,7 @@ func (h *AuthHandler) ListModels(c *gin.Context) {
 	modelOrder := make([]string, 0)
 	for _, item := range grouped {
 		if allowedGroups != nil {
-			if _, ok := allowedGroups[item.Group.ID]; !ok {
+			if _, ok := allowedGroups[item.GroupID]; !ok {
 				continue
 			}
 		}
@@ -97,7 +97,7 @@ func (h *AuthHandler) ListModels(c *gin.Context) {
 			byModel[modelName] = itemInfo
 			modelOrder = append(modelOrder, modelName)
 		}
-		itemInfo.GroupPrices = append(itemInfo.GroupPrices, groupPriceInfo{GroupID: item.Group.ID, GroupCode: item.Group.Code, GroupName: item.Group.Name, PriceDisplay: basePrice, VIPPrices: vipPrices, GPTContextPricing: contextPricing})
+		itemInfo.GroupPrices = append(itemInfo.GroupPrices, groupPriceInfo{GroupID: item.GroupID, GroupCode: item.GroupCode, GroupName: item.GroupName, PriceDisplay: basePrice, VIPPrices: vipPrices, GPTContextPricing: contextPricing})
 	}
 	result := make([]channelInfo, 0, len(modelOrder))
 	for _, modelName := range modelOrder {
@@ -130,40 +130,26 @@ func applyGroupPricingMap(cfg map[string]interface{}, group string) model.JSON {
 }
 
 type groupedModelChannel struct {
-	Group        model.ModelGroup
-	RoutingModel string
-	Priority     int
-	Channel      model.Channel
+	GroupID      int64         `xorm:"'group_id'"`
+	GroupName    string        `xorm:"'group_name'"`
+	GroupCode    string        `xorm:"'group_code'"`
+	RoutingModel string        `xorm:"'routing_model'"`
+	Channel      model.Channel `xorm:"extends"`
 }
 
 func listGroupedModelChannels() ([]groupedModelChannel, error) {
-	var groups []model.ModelGroup
-	if err := db.Engine.Where("is_active = true").OrderBy("id ASC").Find(&groups); err != nil {
-		return nil, err
-	}
-	result := make([]groupedModelChannel, 0)
-	for _, group := range groups {
-		var bindings []model.ModelGroupModel
-		if err := db.Engine.Where("group_id = ?", group.ID).OrderBy("routing_model ASC, id ASC").Find(&bindings); err != nil {
-			return nil, err
-		}
-		for _, binding := range bindings {
-			var channel model.Channel
-			found, err := db.Engine.Table("channels").Alias("c").
-				Select("c.*, mp.name AS model_provider").
-				Join("INNER", "model_providers mp", "mp.id = c.model_provider_id").
-				Where("c.id = ? AND c.is_active = true AND mp.is_active = true", binding.ChannelID).
-				Get(&channel)
-			if err != nil {
-				return nil, err
-			}
-			if !found {
-				continue
-			}
-			result = append(result, groupedModelChannel{Group: group, RoutingModel: binding.RoutingModel, Channel: channel})
-		}
-	}
-	return result, nil
+	const query = `SELECT g.id AS group_id, g.code AS group_code, g.name AS group_name,
+		b.routing_model, c.id, c.name, c.model, c.display_name, c.type, c.protocol,
+		c.billing_type, c.billing_config, c.icon_url, c.description, mp.name AS model_provider
+	FROM model_groups g
+	JOIN model_group_models b ON b.group_id = g.id
+	JOIN channels c ON c.id = b.channel_id
+	JOIN model_providers mp ON mp.id = c.model_provider_id
+	WHERE g.is_active AND c.is_active AND mp.is_active
+	ORDER BY g.id, b.routing_model, b.id`
+	var rows []groupedModelChannel
+	err := db.Engine.SQL(query).Find(&rows)
+	return rows, err
 }
 
 func preferDisplayChannel(candidate, current model.Channel, userGroup string) bool {

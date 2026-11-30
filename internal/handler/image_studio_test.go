@@ -190,7 +190,7 @@ func TestImageStudioAllKeysScopedAndKeepsUnboundKeys(t *testing.T) {
 	}
 	mock.ExpectQuery(`SELECT .* FROM "users" WHERE .*`).WithArgs(int64(7)).WillReturnRows(sqlmock.NewRows([]string{"id", "is_active"}).AddRow(7, true))
 	mock.ExpectQuery(`SELECT .* FROM "api_keys" WHERE .*user_id.*is_active.*"id" IN.*`).WithArgs(int64(7), int64(9), int64(10), int64(11)).WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "name", "raw_key_enc", "is_active"}).AddRow(9, 7, "text", enc("text-key"), true).AddRow(10, 7, "unbound", enc("unbound-key"), true).AddRow(11, 7, "legacy", "", true))
-	mock.ExpectQuery(`SELECT .* FROM "model_groups" WHERE .*`).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectQuery(`SELECT .* FROM model_groups g JOIN model_group_models .* ORDER BY g.id, b.routing_model, b.id`).WillReturnRows(sqlmock.NewRows([]string{"group_id", "routing_model", "id", "billing_config"}).AddRow(42, "gpt-image-example", 3, "{}"))
 	for _, id := range []int64{9, 10} {
 		mock.ExpectQuery(`SELECT .* FROM "api_key_model_groups" WHERE .*`).WithArgs(id).WillReturnRows(sqlmock.NewRows([]string{"id", "api_key_id"}))
 	}

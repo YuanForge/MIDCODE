@@ -163,7 +163,7 @@ func (h *AuthHandler) RedeemVideoStudioHandoff(c *gin.Context) {
 		seen := map[string]bool{}
 		for _, b := range bindings {
 			for _, item := range grouped {
-				if item.Group.ID != b.GroupID || seen[item.RoutingModel] {
+				if item.GroupID != b.GroupID || seen[item.RoutingModel] {
 					continue
 				}
 				seen[item.RoutingModel] = true

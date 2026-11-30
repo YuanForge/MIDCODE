@@ -232,7 +232,7 @@ func (h *AuthHandler) imageStudioProfiles(userID int64, ids []int64) ([]imageStu
 		for _, binding := range bindings {
 			for _, item := range grouped {
 				name := strings.TrimSpace(item.RoutingModel)
-				if item.Group.ID == binding.GroupID && (strings.HasPrefix(name, "gpt-image-") || strings.HasPrefix(name, "grok-imagine-image")) && !seen[name] {
+				if item.GroupID == binding.GroupID && (strings.HasPrefix(name, "gpt-image-") || strings.HasPrefix(name, "grok-imagine-image")) && !seen[name] {
 					models = append(models, name)
 					seen[name] = true
 				}
