@@ -13,7 +13,7 @@ import { formatCallDuration } from '@/lib/formatters/duration'
 import { cn } from '@/lib/utils'
 import { Dash, LogStatus, TokenPrice } from '@/pages/user/logs/LogCells'
 
-const COLS = 13
+const COLS = 12
 const COMPACT_COLS = 4
 
 /**
@@ -40,10 +40,10 @@ export function LogTable({
 }) {
   return (
     <div className='glass overflow-hidden'>
-      <Table className={compact ? undefined : 'min-w-[1120px]'}>
+      <Table className={compact ? undefined : 'min-w-[1060px] [&_td]:px-2 [&_th]:px-2 [&_td:first-child]:pl-4 [&_th:first-child]:pl-4'}>
         <TableHeader>
           <TableRow>
-            <TableHead className="w-36 min-w-36 max-w-36">模型</TableHead>
+            <TableHead className="w-44 min-w-44 max-w-44">模型</TableHead>
             <TableHead>请求时间</TableHead>
             <TableHead className={cn('text-right', compact && 'hidden')}>耗时</TableHead>
             <TableHead className={cn('text-right', compact && 'hidden')}>TTFT</TableHead>
@@ -51,8 +51,7 @@ export function LogTable({
             <TableHead className={cn('text-right', compact && 'hidden')}>输入 Tokens</TableHead>
             <TableHead className={cn('text-right', compact && 'hidden')}>缓存命中率</TableHead>
             <TableHead className={cn('text-right', compact && 'hidden')}>输出 Tokens</TableHead>
-            <TableHead className={cn('text-right', compact && 'hidden')}>输入价格</TableHead>
-            <TableHead className={cn('text-right', compact && 'hidden')}>输出价格</TableHead>
+            <TableHead className={cn('text-right', compact && 'hidden')}>单价 / 1M</TableHead>
             <TableHead className='text-right'>消耗积分</TableHead>
             <TableHead>状态</TableHead>
             <TableHead className={cn('text-right', compact && 'hidden')}>操作</TableHead>
@@ -83,7 +82,7 @@ export function LogTable({
                       if (!window.getSelection()?.toString()) onOpen(row)
                     }}
                   >
-                    <TableCell className='w-36 min-w-36 max-w-36 font-medium text-foreground'>
+                    <TableCell className='w-44 min-w-44 max-w-44 font-medium text-foreground'>
                       {row.model ? (
                         <Tooltip>
                           <TooltipTrigger asChild><span tabIndex={0} className='block truncate'>{row.model}</span></TooltipTrigger>
@@ -92,7 +91,12 @@ export function LogTable({
                       ) : <Dash />}
                     </TableCell>
                     <TableCell className='text-[13px] text-muted-foreground'>
-                      {row.created_at ? new Date(row.created_at).toLocaleString('zh-CN') : '-'}
+                      {row.created_at ? (
+                        <time dateTime={row.created_at}>
+                          <span className='block text-foreground'>{new Date(row.created_at).toLocaleTimeString('zh-CN', { hour12: false })}</span>
+                          <span className='text-xs'>{new Date(row.created_at).toLocaleDateString('zh-CN')}</span>
+                        </time>
+                      ) : <Dash />}
                     </TableCell>
                     <TableCell className={cn('text-right text-[13px] text-muted-foreground', compact && 'hidden')}>
                       {formatCallDuration(row.latency_ms) ?? <Dash />}
@@ -138,10 +142,8 @@ export function LogTable({
                       )}
                     </TableCell>
                     <TableCell className={cn('text-right', compact && 'hidden')}>
-                      <TokenPrice value={row.input_price_per_1m_tokens} />
-                    </TableCell>
-                    <TableCell className={cn('text-right', compact && 'hidden')}>
-                      <TokenPrice value={row.output_price_per_1m_tokens} />
+                      <div><span className='mr-1 text-xs text-muted-foreground'>入</span><TokenPrice value={row.input_price_per_1m_tokens} /></div>
+                      <div><span className='mr-1 text-xs text-muted-foreground'>出</span><TokenPrice value={row.output_price_per_1m_tokens} /></div>
                     </TableCell>
                     <TableCell className='text-right'>
                       {charged ? (
