@@ -1,0 +1,5 @@
+@from_ai header_regexp Referer ^https://ai[.]midcode[.]cc/
+redir @from_ai https://ai.midcode.cc/studio-preview/entry# 302
+@from_www header_regexp Referer ^https://www[.]midcode[.]cc/
+redir @from_www https://www.midcode.cc/studio-preview/entry# 302
+redir https://midcode.cc/studio-preview/entry# 302

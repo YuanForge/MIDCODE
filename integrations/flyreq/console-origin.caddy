@@ -1,0 +1,13 @@
+# Keep the gateway's canonical Origin check for requests already verified as same-origin at the edge.
+@ai_studio_request {
+ host ai.midcode.cc
+ path /studio-preview/*
+ header Origin https://ai.midcode.cc
+}
+request_header @ai_studio_request Origin https://midcode.cc
+@www_studio_request {
+ host www.midcode.cc
+ path /studio-preview/*
+ header Origin https://www.midcode.cc
+}
+request_header @www_studio_request Origin https://midcode.cc

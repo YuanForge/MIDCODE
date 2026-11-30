@@ -30,6 +30,14 @@ export function ImageStudioLaunch({ prompt = '' }: { prompt?: string }) {
         if (controller.signal.aborted) return
         const target = new URL(result.url)
         if (!isAllowedTarget(target)) throw new Error('图片工作台地址无效')
+        const consoleHosts = ['midcode.cc', 'ai.midcode.cc', 'www.midcode.cc']
+        const usesImageEntry = target.origin === 'https://image.midcode.cc' && ['/', '/index.html'].includes(target.pathname)
+        const usesMainEntry = target.origin === 'https://midcode.cc' && target.pathname === '/studio-preview/entry'
+        if (consoleHosts.includes(window.location.hostname) && (usesImageEntry || usesMainEntry)) {
+          // The image root starts a fresh Studio session. A direct Studio handoff carries its own code.
+          window.location.replace('/studio-preview/entry' + (usesMainEntry ? target.search + target.hash : ''))
+          return
+        }
         window.location.replace(target.href)
       })
       .catch((err) => {
