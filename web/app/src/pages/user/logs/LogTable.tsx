@@ -6,13 +6,14 @@ import { TableSkeleton } from '@/components/shared/TableSkeleton'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { UserLog } from '@/lib/api/user'
 import { formatCredits } from '@/lib/formatters/credits'
 import { formatCallDuration } from '@/lib/formatters/duration'
 import { cn } from '@/lib/utils'
 import { Dash, LogStatus, TokenPrice } from '@/pages/user/logs/LogCells'
 
-const COLS = 12
+const COLS = 13
 const COMPACT_COLS = 4
 
 /**
@@ -42,12 +43,13 @@ export function LogTable({
       <Table className={compact ? undefined : 'min-w-[1120px]'}>
         <TableHeader>
           <TableRow>
-            <TableHead>模型</TableHead>
+            <TableHead className="w-36 min-w-36 max-w-36">模型</TableHead>
             <TableHead>请求时间</TableHead>
             <TableHead className={cn('text-right', compact && 'hidden')}>耗时</TableHead>
             <TableHead className={cn('text-right', compact && 'hidden')}>TTFT</TableHead>
             <TableHead className={cn('text-right', compact && 'hidden')}>TPS</TableHead>
             <TableHead className={cn('text-right', compact && 'hidden')}>输入 Tokens</TableHead>
+            <TableHead className={cn('text-right', compact && 'hidden')}>缓存命中率</TableHead>
             <TableHead className={cn('text-right', compact && 'hidden')}>输出 Tokens</TableHead>
             <TableHead className={cn('text-right', compact && 'hidden')}>输入价格</TableHead>
             <TableHead className={cn('text-right', compact && 'hidden')}>输出价格</TableHead>
@@ -81,8 +83,13 @@ export function LogTable({
                       if (!window.getSelection()?.toString()) onOpen(row)
                     }}
                   >
-                    <TableCell className='max-w-[220px] truncate font-medium text-foreground' title={row.model}>
-                      {row.model ?? '-'}
+                    <TableCell className='w-36 min-w-36 max-w-36 font-medium text-foreground'>
+                      {row.model ? (
+                        <Tooltip>
+                          <TooltipTrigger asChild><span tabIndex={0} className='block truncate'>{row.model}</span></TooltipTrigger>
+                          <TooltipContent side='top' className='break-all'>{row.model}</TooltipContent>
+                        </Tooltip>
+                      ) : <Dash />}
                     </TableCell>
                     <TableCell className='text-[13px] text-muted-foreground'>
                       {row.created_at ? new Date(row.created_at).toLocaleString('zh-CN') : '-'}
@@ -112,6 +119,9 @@ export function LogTable({
                       ) : (
                         <Dash />
                       )}
+                    </TableCell>
+                    <TableCell className={cn('text-right tabular-nums', compact && 'hidden')}>
+                      {row.cache_hit_percent == null ? <Dash /> : row.cache_hit_percent.toFixed(1) + '%'}
                     </TableCell>
                     <TableCell className={cn('text-right', compact && 'hidden')}>
                       {usage?.completion_tokens != null ? (
