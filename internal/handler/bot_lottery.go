@@ -94,15 +94,18 @@ func runLottery(ctx context.Context, r lotteryCommand) (gin.H, int, error) {
 		return nil, 0, err
 	}
 	if r.Action == "claim" {
-		var code string
-		err = tx.QueryRowContext(ctx, `SELECT c.code FROM bot_lottery_entries e JOIN cards c ON c.id=e.card_id WHERE e.lottery_id=$1 AND e.qq=$2`, r.ID, r.QQ).Scan(&code)
+		var credits int64
+		err = tx.QueryRowContext(ctx, `SELECT c.credits FROM bot_lottery_entries e JOIN cards c ON c.id=e.card_id WHERE e.lottery_id=$1 AND e.qq=$2`, r.ID, r.QQ).Scan(&credits)
 		if errors.Is(err, sql.ErrNoRows) {
 			return gin.H{"error": "当前没有可领取的奖品"}, 404, nil
 		}
 		if err != nil {
 			return nil, 0, err
 		}
-		return gin.H{"lottery_id": r.ID, "private_code": code}, 200, nil
+		// The bot is not an administrator and must never receive a redeemable
+		// card code. The administrator can distribute the prize through the
+		// normal card management flow after the bot reports the winner.
+		return gin.H{"lottery_id": r.ID, "winner": true, "credits": credits}, 200, nil
 	}
 	joined := false
 	if r.Action == "join" && !drawn {
