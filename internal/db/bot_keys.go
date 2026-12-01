@@ -21,6 +21,8 @@ func EnsureBotKeyTable() error {
  CREATE UNIQUE INDEX IF NOT EXISTS bot_one_open_lottery ON bot_lotteries(group_id) WHERE NOT drawn;
  CREATE TABLE IF NOT EXISTS bot_lottery_entries (
  lottery_id bigint REFERENCES bot_lotteries(id), qq text NOT NULL, ticket uuid NOT NULL,
- card_id bigint UNIQUE REFERENCES cards(id), PRIMARY KEY(lottery_id,qq));`)
+ card_id bigint UNIQUE REFERENCES cards(id), PRIMARY KEY(lottery_id,qq));
+ ALTER TABLE bot_lotteries ADD COLUMN IF NOT EXISTS gift_bot_id bigint REFERENCES bot_api_keys(id);
+ ALTER TABLE bot_lottery_entries ADD COLUMN IF NOT EXISTS winner boolean NOT NULL DEFAULT false;`)
 	return err
 }

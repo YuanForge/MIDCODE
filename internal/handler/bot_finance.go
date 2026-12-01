@@ -190,16 +190,17 @@ func authorizeBotCapability(c *gin.Context, ctx context.Context, lottery bool) b
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "需要有效的机器人专用密钥"})
 		return false
 	}
-	var allowed bool
-	err := db.Engine.DB().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM bot_api_keys k JOIN users u ON u.id=k.created_by WHERE k.key_hash=$1 AND k.is_active AND u.is_active AND u.role='admin' AND (NOT $2 OR k.lottery))`, botKeyHash(raw), lottery).Scan(&allowed)
+	var keyID int64
+	err := db.Engine.DB().QueryRowContext(ctx, `SELECT COALESCE((SELECT k.id FROM bot_api_keys k JOIN users u ON u.id=k.created_by WHERE k.key_hash=$1 AND k.is_active AND u.is_active AND u.role='admin' AND (NOT $2 OR k.lottery)),0)`, botKeyHash(raw), lottery).Scan(&keyID)
 	if err != nil {
 		c.JSON(503, gin.H{"error": "认证服务暂不可用"})
 		return false
 	}
-	if !allowed {
+	if keyID == 0 {
 		c.JSON(401, gin.H{"error": "机器人密钥无效或已撤销"})
 		return false
 	}
+	c.Set("bot_key_id", keyID)
 	return true
 }
 

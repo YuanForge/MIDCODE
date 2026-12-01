@@ -4,6 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fanapi/internal/service"
+	"fmt"
+	"os"
+	"strconv"
 	"time"
 
 	"fanapi/internal/db"
@@ -28,6 +32,7 @@ func BotLottery(c *gin.Context) {
 	if !authorizeBotCapability(c, ctx, true) {
 		return
 	}
+	keyID := c.GetInt64("bot_key_id")
 	var r lotteryCommand
 	if c.ShouldBindJSON(&r) != nil || !validQQ(r.Group) || !validQQ(r.QQ) {
 		c.JSON(400, gin.H{"error": "群号或发送者 QQ 无效"})
@@ -48,7 +53,7 @@ func BotLottery(c *gin.Context) {
 		c.JSON(400, gin.H{"error": "未知抽奖指令"})
 		return
 	}
-	result, status, err := runLottery(ctx, r)
+	result, status, err := runLottery(ctx, r, keyID)
 	if err != nil {
 		c.JSON(503, gin.H{"error": "抽奖服务暂不可用，请重试"})
 		return
@@ -56,13 +61,17 @@ func BotLottery(c *gin.Context) {
 	c.JSON(status, result)
 }
 
-func runLottery(ctx context.Context, r lotteryCommand) (gin.H, int, error) {
+func runLottery(ctx context.Context, r lotteryCommand, keyID int64) (gin.H, int, error) {
 	tx, err := db.Engine.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer tx.Rollback()
 	if r.Action == "create" {
+		configured, err := strconv.ParseInt(os.Getenv("LOTTERY_GIFT_BOT_KEY_ID"), 10, 64)
+		if err != nil || keyID <= 0 || configured != keyID {
+			return gin.H{"error": "该机器人未绑定抽奖赠送账户"}, 403, nil
+		}
 		var admin int64
 		err = tx.QueryRowContext(ctx, `SELECT u.id FROM users u WHERE u.role='admin' AND u.is_active AND (
 		 EXISTS (SELECT 1 FROM bot_lottery_admins a WHERE a.user_id=u.id AND a.qq=$1)
@@ -74,7 +83,7 @@ func runLottery(ctx context.Context, r lotteryCommand) (gin.H, int, error) {
 		if err != nil {
 			return nil, 0, err
 		}
-		err = tx.QueryRowContext(ctx, `INSERT INTO bot_lotteries(group_id,event_id,creator,target,prizes,face) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(group_id,event_id) DO UPDATE SET event_id=excluded.event_id WHERE bot_lotteries.creator=excluded.creator AND bot_lotteries.target=excluded.target AND bot_lotteries.prizes=excluded.prizes AND bot_lotteries.face=excluded.face RETURNING id`, r.Group, r.Event, admin, r.Target, r.Prizes, int64(r.Yuan)*1000000).Scan(&r.ID)
+		err = tx.QueryRowContext(ctx, `INSERT INTO bot_lotteries(group_id,event_id,creator,target,prizes,face,gift_bot_id) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(group_id,event_id) DO UPDATE SET event_id=excluded.event_id WHERE bot_lotteries.gift_bot_id=excluded.gift_bot_id AND bot_lotteries.creator=excluded.creator AND bot_lotteries.target=excluded.target AND bot_lotteries.prizes=excluded.prizes AND bot_lotteries.face=excluded.face RETURNING id`, r.Group, r.Event, admin, r.Target, r.Prizes, int64(r.Yuan)*1000000, keyID).Scan(&r.ID)
 		var pe *pq.Error
 		if errors.Is(err, sql.ErrNoRows) || (errors.As(err, &pe) && pe.Code == "23505") {
 			return gin.H{"error": "该群已有活动或消息 ID 冲突"}, 409, nil
@@ -85,13 +94,43 @@ func runLottery(ctx context.Context, r lotteryCommand) (gin.H, int, error) {
 	}
 	var drawn bool
 	var target, prizes int
-	var face, admin int64
-	err = tx.QueryRowContext(ctx, `SELECT drawn,target,prizes,face,creator FROM bot_lotteries WHERE group_id=$1 AND id=$2 FOR UPDATE`, r.Group, r.ID).Scan(&drawn, &target, &prizes, &face, &admin)
+	var face, admin, giftBot int64
+	err = tx.QueryRowContext(ctx, `SELECT drawn,target,prizes,face,creator,COALESCE(gift_bot_id,0) FROM bot_lotteries WHERE group_id=$1 AND id=$2 FOR UPDATE`, r.Group, r.ID).Scan(&drawn, &target, &prizes, &face, &admin, &giftBot)
 	if errors.Is(err, sql.ErrNoRows) {
 		return gin.H{"error": "活动不存在"}, 404, nil
 	}
 	if err != nil {
 		return nil, 0, err
+	}
+	if giftBot != 0 && giftBot != keyID {
+		return gin.H{"error": "活动属于其他机器人"}, 403, nil
+	}
+	if r.Action == "claim" && giftBot != 0 {
+		if strconv.FormatInt(keyID, 10) != os.Getenv("LOTTERY_GIFT_BOT_KEY_ID") {
+			return gin.H{"error": "该机器人未绑定抽奖赠送账户"}, 403, nil
+		}
+		var recipient int64
+		err = tx.QueryRowContext(ctx, `SELECT COALESCE(b.user_id,0) FROM bot_lottery_entries e LEFT JOIN user_qq_bindings b ON b.qq=e.qq AND b.verified_at IS NOT NULL WHERE e.lottery_id=$1 AND e.qq=$2 AND e.winner`, r.ID, r.QQ).Scan(&recipient)
+		if errors.Is(err, sql.ErrNoRows) {
+			return gin.H{"error": "没有中奖记录"}, 404, nil
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+		if recipient == 0 {
+			return gin.H{"error": "请先绑定中奖 QQ 后再领奖"}, 409, nil
+		}
+		if err = tx.Commit(); err != nil {
+			return nil, 0, err
+		}
+		err = service.TransferCredits(ctx, 3, recipient, face, fmt.Sprintf("lottery-prize-%d-%s", r.ID, r.QQ))
+		if errors.Is(err, service.ErrTransfer) {
+			return gin.H{"error": err.Error()}, 409, nil
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+		return gin.H{"lottery_id": r.ID, "winner": true, "credits": face, "transferred": true}, 200, nil
 	}
 	if r.Action == "claim" {
 		var credits int64
@@ -126,10 +165,14 @@ func runLottery(ctx context.Context, r lotteryCommand) (gin.H, int, error) {
 	}
 	if !drawn && count == target {
 		// Random tickets were assigned by PostgreSQL when each unique member joined.
-		_, err = tx.ExecContext(ctx, `WITH winners AS MATERIALIZED (
+		if giftBot != 0 {
+			_, err = tx.ExecContext(ctx, `UPDATE bot_lottery_entries SET winner=true WHERE lottery_id=$1 AND qq IN (SELECT qq FROM bot_lottery_entries WHERE lottery_id=$1 ORDER BY ticket,qq LIMIT $2)`, r.ID, prizes)
+		} else {
+			_, err = tx.ExecContext(ctx, `WITH winners AS MATERIALIZED (
    SELECT qq,upper(replace(gen_random_uuid()::text,'-','')) AS code FROM bot_lottery_entries WHERE lottery_id=$1 ORDER BY ticket,qq LIMIT $2
   ), issued AS (INSERT INTO cards(code,credits,status,note,created_by,created_at) SELECT code,$3,'unused','QQ抽奖 #'||$1::bigint::text,$4,now() FROM winners RETURNING id,code)
   UPDATE bot_lottery_entries e SET card_id=i.id FROM winners w JOIN issued i USING(code) WHERE e.lottery_id=$1 AND e.qq=w.qq`, r.ID, prizes, face, admin)
+		}
 		if err != nil {
 			return nil, 0, err
 		}
@@ -142,7 +185,7 @@ func runLottery(ctx context.Context, r lotteryCommand) (gin.H, int, error) {
 	winners := []string{}
 	if drawn {
 		var names pq.StringArray
-		err = tx.QueryRowContext(ctx, `SELECT array_agg(qq ORDER BY qq) FROM bot_lottery_entries WHERE lottery_id=$1 AND card_id IS NOT NULL`, r.ID).Scan(&names)
+		err = tx.QueryRowContext(ctx, `SELECT array_agg(qq ORDER BY qq) FROM bot_lottery_entries WHERE lottery_id=$1 AND (winner OR card_id IS NOT NULL)`, r.ID).Scan(&names)
 		if err != nil {
 			return nil, 0, err
 		}
