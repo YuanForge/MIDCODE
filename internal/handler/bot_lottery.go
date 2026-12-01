@@ -7,7 +7,9 @@ import (
 	"fanapi/internal/service"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"fanapi/internal/db"
@@ -61,6 +63,12 @@ func BotLottery(c *gin.Context) {
 	c.JSON(status, result)
 }
 
+func lotteryGiftKeyAllowed(keyID int64) bool {
+	return keyID > 0 && slices.ContainsFunc(strings.Split(os.Getenv("LOTTERY_GIFT_BOT_KEY_ID"), ","), func(value string) bool {
+		return strings.TrimSpace(value) == strconv.FormatInt(keyID, 10)
+	})
+}
+
 func runLottery(ctx context.Context, r lotteryCommand, keyID int64) (gin.H, int, error) {
 	tx, err := db.Engine.DB().BeginTx(ctx, nil)
 	if err != nil {
@@ -68,8 +76,7 @@ func runLottery(ctx context.Context, r lotteryCommand, keyID int64) (gin.H, int,
 	}
 	defer tx.Rollback()
 	if r.Action == "create" {
-		configured, err := strconv.ParseInt(os.Getenv("LOTTERY_GIFT_BOT_KEY_ID"), 10, 64)
-		if err != nil || keyID <= 0 || configured != keyID {
+		if !lotteryGiftKeyAllowed(keyID) {
 			return gin.H{"error": "该机器人未绑定抽奖赠送账户"}, 403, nil
 		}
 		var admin int64
@@ -106,7 +113,7 @@ func runLottery(ctx context.Context, r lotteryCommand, keyID int64) (gin.H, int,
 		return gin.H{"error": "活动属于其他机器人"}, 403, nil
 	}
 	if r.Action == "claim" && giftBot != 0 {
-		if strconv.FormatInt(keyID, 10) != os.Getenv("LOTTERY_GIFT_BOT_KEY_ID") {
+		if !lotteryGiftKeyAllowed(keyID) {
 			return gin.H{"error": "该机器人未绑定抽奖赠送账户"}, 403, nil
 		}
 		var recipient int64
