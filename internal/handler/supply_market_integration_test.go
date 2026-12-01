@@ -47,9 +47,9 @@ func TestMarketEscrowPostgres(t *testing.T) {
 		}
 		return row
 	}
-	project := model.MarketListing{Kind: "project", Title: "test", Body: "scope", Budget: 5100}
+	project := model.MarketListing{Kind: "project", Title: "test", Body: "scope", Budget: 9001}
 	request(owner.ID, "save", project, 409)
-	project.Budget = 3000
+	project.Budget = 8000
 	project = request(owner.ID, "save", project, 200)
 	project.Status = "rejected"
 	project.Reason = "revise"
@@ -92,7 +92,7 @@ func TestMarketEscrowPostgres(t *testing.T) {
 	request(owner.ID, "complete", project, 200)
 	request(owner.ID, "complete", project, 409)
 	var paid model.User
-	if _, err := db.Engine.ID(worker.ID).Get(&paid); err != nil || paid.FrozenBalance != 3500 {
+	if _, err := db.Engine.ID(worker.ID).Get(&paid); err != nil || paid.FrozenBalance != 8500 {
 		t.Fatalf("settlement %d: %v", paid.FrozenBalance, err)
 	}
 }

@@ -11,6 +11,7 @@ type MarketListing struct {
 	Status          string `xorm:"index" json:"status"`
 	Revision        int64  `json:"revision"`
 	Contractor      int64  `json:"contractor"`
+	HeldReward      int64  `xorm:"notnull default(0)" json:"-"`
 	RefundBy        int64  `xorm:"notnull default(0)" json:"refund_by"`
 	ParticipantRole string `xorm:"-" json:"participant_role,omitempty"`
 	Reason          string `json:"reason"`

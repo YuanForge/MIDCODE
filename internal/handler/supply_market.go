@@ -232,8 +232,22 @@ func marketBudget(sess *xorm.Session, row *model.MarketListing, delta int64) err
 	if _, err := sess.Exec("SELECT pg_advisory_xact_lock(20260617, ?)", row.UserID); err != nil {
 		return err
 	}
-	// General balance already excludes model credits and outstanding leases. Converted referral rewards retain their provenance.
-	result, err := sess.Exec("UPDATE users SET balance=balance+? WHERE id=? AND (CAST(? AS BIGINT) >= 0 OR (is_active AND balance - GREATEST(reward_balance,0) >= ?))", delta, row.UserID, delta, -delta)
+	var user model.User
+	found, err := sess.SQL("SELECT id,balance,reward_balance,is_active FROM users WHERE id=? FOR UPDATE", row.UserID).Get(&user)
+	if err != nil {
+		return err
+	}
+	if !found || (delta < 0 && (!user.IsActive || user.Balance < -delta)) {
+		return errors.New("项目可用通用积分不足")
+	}
+	rewardDelta := row.HeldReward
+	if delta < 0 {
+		rewardDelta = -min(-delta, max(user.RewardBalance, 0))
+	}
+	if _, err = sess.ID(row.ID).Cols("held_reward").Update(&model.MarketListing{HeldReward: max(-rewardDelta, 0)}); err != nil {
+		return err
+	}
+	result, err := sess.Exec("UPDATE users SET balance=balance+?,reward_balance=reward_balance+? WHERE id=?", delta, rewardDelta, row.UserID)
 	if err != nil {
 		return err
 	}
