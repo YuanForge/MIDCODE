@@ -21,7 +21,7 @@ func TestMarketEscrowPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { db.Engine.Close(); db.Engine = prev }()
-	owner := model.User{Username: "owner", Balance: 9000, MarketPrincipal: 5000, IsActive: true}
+	owner := model.User{Username: "owner", Balance: 9000, RewardBalance: 4000, IsActive: true}
 	worker := model.User{Username: "worker", IsActive: true}
 	for _, u := range []*model.User{&owner, &worker} {
 		if _, err := db.Engine.Insert(u); err != nil {
@@ -55,8 +55,8 @@ func TestMarketEscrowPostgres(t *testing.T) {
 	project.Reason = "revise"
 	project = request(1, "review", project, 200)
 	var current model.User
-	if _, err := db.Engine.ID(owner.ID).Get(&current); err != nil || current.MarketPrincipal != 5000 || current.Balance != 9000 {
-		t.Fatalf("release failed %d %d: %v", current.MarketPrincipal, current.Balance, err)
+	if _, err := db.Engine.ID(owner.ID).Get(&current); err != nil || current.RewardBalance != 4000 || current.Balance != 9000 {
+		t.Fatalf("release failed %d %d: %v", current.RewardBalance, current.Balance, err)
 	}
 	project = request(owner.ID, "save", project, 200)
 	project.Status = "approved"

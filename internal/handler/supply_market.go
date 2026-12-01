@@ -214,7 +214,7 @@ func MarketChange(action string) gin.HandlerFunc {
 			err = marketBudget(sess, &row, delta)
 		}
 		if err != nil {
-			c.JSON(409, gin.H{"error": "操作未完成，请检查实际充值可用积分及记录状态"})
+			c.JSON(409, gin.H{"error": "操作未完成，请检查项目可用通用积分及记录状态"})
 			return
 		}
 		if err = sess.Commit(); err != nil {
@@ -232,13 +232,13 @@ func marketBudget(sess *xorm.Session, row *model.MarketListing, delta int64) err
 	if _, err := sess.Exec("SELECT pg_advisory_xact_lock(20260617, ?)", row.UserID); err != nil {
 		return err
 	}
-	// The debit trigger reduces principal on every deduction, including escrow.
-	result, err := sess.Exec("UPDATE users SET balance=balance+?,market_principal=market_principal+? WHERE id=? AND is_active AND market_principal>=? AND balance>=?", delta, max(delta, 0), row.UserID, max(-delta, 0), max(-delta, 0))
+	// General balance already excludes model credits and outstanding leases. Converted referral rewards retain their provenance.
+	result, err := sess.Exec("UPDATE users SET balance=balance+? WHERE id=? AND (CAST(? AS BIGINT) >= 0 OR (is_active AND balance - GREATEST(reward_balance,0) >= ?))", delta, row.UserID, delta, -delta)
 	if err != nil {
 		return err
 	}
 	if n, _ := result.RowsAffected(); n != 1 {
-		return errors.New("充值积分不足")
+		return errors.New("项目可用通用积分不足")
 	}
 	balance, err := billing.SpendableBalanceTx(sess, row.UserID)
 	if err != nil {

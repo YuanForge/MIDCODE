@@ -555,8 +555,8 @@ func SettlePaymentOrderRecharge(ctx context.Context, order *model.PaymentOrder, 
 	}
 
 	rows, err := sess.QueryString(
-		"UPDATE users SET balance = balance + $1, market_principal = market_principal + LEAST($1, ROUND(amount::numeric * 1000000)::bigint) FROM payment_orders WHERE users.id = $2 AND payment_orders.id = $3 RETURNING balance",
-		order.Credits, order.UserID, order.ID,
+		"UPDATE users SET balance = balance + $1 WHERE id = $2 RETURNING balance",
+		order.Credits, order.UserID,
 	)
 	if err != nil {
 		_ = sess.Rollback()
