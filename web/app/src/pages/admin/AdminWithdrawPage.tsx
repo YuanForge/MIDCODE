@@ -14,7 +14,7 @@ import { ProofDialog } from '@/pages/admin/withdraw/ProofDialog'
 import { RejectDialog } from '@/pages/admin/withdraw/RejectDialog'
 import { ProofViewDialog, QrDialog } from '@/pages/admin/withdraw/ViewDialogs'
 import { WithdrawTable } from '@/pages/admin/withdraw/WithdrawTable'
-import { PAGE_SIZE } from '@/pages/admin/withdraw/format'
+import { PAGE_SIZE, applicantLabel } from '@/pages/admin/withdraw/format'
 
 /** Two-stage withdrawal review: customer service first, finance second, then the transfer proof. */
 export function AdminWithdrawPage() {
@@ -199,7 +199,7 @@ export function AdminWithdrawPage() {
         open={pendingApprove !== null}
         onClose={() => setPendingApprove(null)}
         title='确认通过'
-        description={`确认通过 ${pendingApprove?.username ?? ''} 的提现申请吗？`}
+        description={`确认通过 ${applicantLabel(pendingApprove)} 的提现申请吗？`}
         confirmLabel='通过'
         onConfirm={() => void executeApprove()}
       />
@@ -207,7 +207,7 @@ export function AdminWithdrawPage() {
         open={pendingCsApprove !== null}
         onClose={() => setPendingCsApprove(null)}
         title='客服初审通过'
-        description={`确认初审通过 ${pendingCsApprove?.username ?? ''} 的提现申请？将流转至财务复审阶段。`}
+        description={`确认初审通过 ${applicantLabel(pendingCsApprove)} 的提现申请？将流转至财务复审阶段。`}
         confirmLabel='确认初审'
         onConfirm={() => void executeCsApprove()}
       />

@@ -1,7 +1,7 @@
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import type { AdminWithdrawal } from '@/lib/api/admin'
-import { formatAmount, payTypeLabel } from '@/pages/admin/withdraw/format'
+import { applicantLabel, formatAmount, payTypeLabel } from '@/pages/admin/withdraw/format'
 
 /** The payee's QR code, with the review actions that are still open for this row. */
 export function QrDialog({
@@ -26,7 +26,7 @@ export function QrDialog({
     >
       <DialogContent className='sm:max-w-sm'>
         <DialogHeader>
-          <DialogTitle>收款码 — {row?.username}</DialogTitle>
+          <DialogTitle>收款码 — {applicantLabel(row)}</DialogTitle>
         </DialogHeader>
         <div className='flex flex-col items-center gap-3'>
           {row?.payment_qr ? (
@@ -70,7 +70,7 @@ export function ProofViewDialog({ row, onClose }: { row: AdminWithdrawal | null;
     >
       <DialogContent className='sm:max-w-xl'>
         <DialogHeader>
-          <DialogTitle>打款证明 — {row?.username}</DialogTitle>
+          <DialogTitle>打款证明 — {applicantLabel(row)}</DialogTitle>
         </DialogHeader>
         <div className='flex flex-col gap-4'>
           {row?.proof_url ? (

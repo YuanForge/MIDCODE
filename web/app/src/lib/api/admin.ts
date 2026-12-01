@@ -390,6 +390,11 @@ export type AdminCardBatch = {
 }
 
 export type AdminWithdrawal = {
+  user_id: number
+  applicant_username?: string
+  applicant_email?: string
+  applicant_active?: boolean | null
+  applicant_registered_at?: string
   id?: number
   username?: string
   created_at?: string

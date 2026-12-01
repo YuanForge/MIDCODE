@@ -158,14 +158,20 @@ func AdminListWithdrawals(c *gin.Context) {
 	}
 
 	sess := db.Engine.Table("withdraw_requests").
-		Select("withdraw_requests.*, users.username").
+		Select("withdraw_requests.*, users.username, users.username AS applicant_username, users.email AS applicant_email, users.is_active AS applicant_active, users.created_at AS applicant_registered_at").
 		Join("LEFT", "users", "users.id = withdraw_requests.user_id").
 		OrderBy("withdraw_requests.created_at DESC")
 	if status != "" {
 		sess = sess.Where("withdraw_requests.status = ?", status)
 	}
 
-	var records []model.WithdrawRequest
+	var records []struct {
+		model.WithdrawRequest `xorm:"extends"`
+		ApplicantUsername     string     `xorm:"'applicant_username'" json:"applicant_username,omitempty"`
+		ApplicantEmail        string     `xorm:"'applicant_email'" json:"applicant_email,omitempty"`
+		ApplicantActive       *bool      `xorm:"'applicant_active'" json:"applicant_active"`
+		ApplicantRegisteredAt *time.Time `xorm:"'applicant_registered_at'" json:"applicant_registered_at,omitempty"`
+	}
 	total, err := sess.Limit(size, (page-1)*size).FindAndCount(&records)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})

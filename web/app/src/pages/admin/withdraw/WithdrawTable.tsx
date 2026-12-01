@@ -9,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import type { AdminWithdrawal } from '@/lib/api/admin'
 import {
   PAGE_SIZE,
+  applicantLabel,
   canCsReview,
   canFinanceReview,
   formatAmount,
@@ -102,7 +103,17 @@ export function WithdrawTable({
               rows.map((row, index) => (
                 <TableRow key={row.id ?? index}>
                   <TableCell className='tabular-nums'>{row.id ?? '-'}</TableCell>
-                  <TableCell>{row.username ?? '-'}</TableCell>
+                  <TableCell>
+                    <div className='font-medium'>{applicantLabel(row)}</div>
+                    {row.applicant_active == null ? (
+                      <div className='text-xs text-muted-foreground'>账号资料缺失</div>
+                    ) : (
+                      <div className='text-xs leading-5 text-muted-foreground'>
+                        <div>邮箱：{row.applicant_email || '未绑定'}</div>
+                        <div>{row.applicant_active ? '正常' : '已冻结'} · 注册于 {formatTime(row.applicant_registered_at)}</div>
+                      </div>
+                    )}
+                  </TableCell>
                   <TableCell className='text-sm text-muted-foreground'>{formatTime(row.created_at)}</TableCell>
                   <TableCell className='text-right font-mono text-[13px]'>{formatAmount(row.amount)}</TableCell>
                   <TableCell>{payTypeLabel(row.payment_type)}</TableCell>

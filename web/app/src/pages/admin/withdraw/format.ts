@@ -2,6 +2,12 @@ import type { AdminWithdrawal } from '@/lib/api/admin'
 
 export type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral'
 
+export function applicantLabel(row: AdminWithdrawal | null) {
+  if (!row) return ''
+  const name = row.applicant_username || row.username || row.applicant_email
+  return name ? `${name}（ID ${row.user_id}）` : `用户 ID ${row.user_id}`
+}
+
 export const PAGE_SIZE = 20
 
 /** Withdrawal amounts arrive in millionths of a yuan. */
