@@ -3,6 +3,7 @@ package model
 import "time"
 
 type User struct {
+	MarketPrincipal int64     `xorm:"notnull default(0) 'market_principal'" json:"market_principal"`
 	ID              int64     `xorm:"pk autoincr 'id'" json:"id"`
 	Username        string    `xorm:"unique 'username'" json:"username"` // 注册用户名（唯一，可空留给老数据）
 	Email           *string   `xorm:"unique 'email' null" json:"email"`  // 绑定邮箱（可空，用于找回密码）

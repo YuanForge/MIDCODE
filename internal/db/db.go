@@ -62,6 +62,7 @@ func Init(cfg *config.DBConfig, migrate bool) error {
 
 	if err := Engine.Sync2(
 		new(model.MarketSkill),
+		new(model.MarketListing),
 		new(model.SchemaMigration),
 		new(model.User),
 		new(model.EmailVerification),
@@ -107,6 +108,21 @@ func Init(cfg *config.DBConfig, migrate bool) error {
 		new(model.AdminRole),
 		new(model.AdminUserRole),
 	); err != nil {
+		return err
+	}
+
+	if _, err := Engine.Exec(`CREATE OR REPLACE FUNCTION market_reduce_principal() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF NEW.balance < OLD.balance THEN
+ NEW.market_principal := greatest(0, NEW.market_principal - (OLD.balance - NEW.balance));
+ END IF;
+ RETURN NEW;
+END $$;
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='market_principal_debit' AND tgrelid='users'::regclass) THEN
+ CREATE TRIGGER market_principal_debit BEFORE UPDATE OF balance ON users FOR EACH ROW EXECUTE PROCEDURE market_reduce_principal();
+ END IF;
+END $$;`); err != nil {
 		return err
 	}
 

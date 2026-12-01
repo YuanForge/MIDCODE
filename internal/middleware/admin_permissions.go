@@ -95,7 +95,7 @@ func adminRoutePermission(method, path string) string {
 		return "withdraw:approve"
 	case "audit":
 		return "audit:all"
-	case "skills":
+	case "skills", "market":
 		return "settings:write"
 	case "notifications":
 		return "settings:announce"

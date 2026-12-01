@@ -11,6 +11,8 @@ func registerAdminRoutes(authed *gin.RouterGroup, deps Dependencies) {
 	admin := authed.Group("/admin")
 	admin.Use(middleware.Admin())
 	{
+		admin.GET("/market", handler.MarketList("review"))
+		admin.POST("/market/review", handler.MarketChange("review"))
 		admin.GET("/skills", handler.SkillsList("review"))
 		admin.PATCH("/skills/:id", handler.ReviewSkill)
 		admin.POST("/bot-keys", handler.CreateBotKey)
