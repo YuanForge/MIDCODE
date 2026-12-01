@@ -21,7 +21,7 @@ func registerUserRoutes(authed *gin.RouterGroup, deps Dependencies) {
 	{
 		user.GET("/market", handler.MarketList("public"))
 		user.GET("/market/mine", handler.MarketList("mine"))
-		for _, action := range []string{"save", "assign", "complete", "cancel"} {
+		for _, action := range []string{"save", "assign", "complete", "cancel", "request-refund", "agree-refund", "dispute"} {
 			user.POST("/market/"+action, handler.MarketChange(action))
 		}
 		user.GET("/skills", handler.SkillsList("market"))

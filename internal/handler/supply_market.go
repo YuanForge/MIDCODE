@@ -21,15 +21,24 @@ func MarketList(scope string) gin.HandlerFunc {
 		q := db.Engine.Context(c.Request.Context()).Desc("id")
 		switch scope {
 		case "mine":
-			q.Where("user_id = ?", c.GetInt64("user_id"))
+			uid := c.GetInt64("user_id")
+			q.Where("user_id = ? OR contractor = ?", uid, uid)
 		case "review":
-			q.Where("status = 'pending'")
+			q.Where("status IN ('pending','disputed')")
 		default:
 			q.Where("status = 'approved'")
 		}
 		if err := q.Find(&list); err != nil {
 			c.JSON(500, gin.H{"error": "读取市场失败"})
 			return
+		}
+		if scope == "mine" {
+			for i := range list {
+				list[i].ParticipantRole = "owner"
+				if list[i].Contractor == c.GetInt64("user_id") {
+					list[i].ParticipantRole = "contractor"
+				}
+			}
 		}
 		c.JSON(200, list)
 	}
@@ -67,7 +76,7 @@ func MarketChange(action string) gin.HandlerFunc {
 		delta := int64(0)
 		switch action {
 		case "save":
-			if row.UserID != uid || row.Kind != in.Kind || (in.Kind != "talent" && in.Kind != "project") || strings.TrimSpace(in.Title) == "" || len(in.Title) > 240 || strings.TrimSpace(in.Body) == "" || len(in.Contact) > 240 || row.Status == "completed" || row.Status == "assigned" {
+			if row.UserID != uid || row.Kind != in.Kind || (in.Kind != "talent" && in.Kind != "project") || strings.TrimSpace(in.Title) == "" || len(in.Title) > 240 || strings.TrimSpace(in.Body) == "" || len(in.Contact) > 240 || row.Contractor != 0 {
 				c.JSON(400, gin.H{"error": "记录不可编辑或内容不完整"})
 				return
 			}
@@ -90,6 +99,10 @@ func MarketChange(action string) gin.HandlerFunc {
 				}
 				delta = -in.Budget
 				if row.Status == "approved" || row.Status == "pending" {
+					if in.Budget != row.Budget {
+						c.JSON(409, gin.H{"error": "项目冻结期间不能调整预算"})
+						return
+					}
 					delta += row.Budget
 				}
 			}
@@ -120,8 +133,50 @@ func MarketChange(action string) gin.HandlerFunc {
 				return
 			}
 			row.Contractor, row.Status = in.Contractor, "assigned"
-		case "complete":
-			if row.UserID != uid || row.Status != "assigned" {
+		case "request-refund", "dispute", "agree-refund":
+			if row.Contractor == 0 || (uid != row.UserID && uid != row.Contractor) {
+				c.Status(403)
+				return
+			}
+			if action == "request-refund" {
+				if row.Status != "assigned" || strings.TrimSpace(in.Reason) == "" {
+					c.Status(409)
+					return
+				}
+				row.Status = "refund_pending"
+				row.RefundBy = uid
+				row.Reason = strings.TrimSpace(in.Reason)
+			} else if action == "dispute" {
+				if (row.Status != "refund_pending" && row.Status != "assigned") || strings.TrimSpace(in.Reason) == "" {
+					c.Status(409)
+					return
+				}
+				row.Status = "disputed"
+				row.Reason += "\n争议说明：" + strings.TrimSpace(in.Reason)
+			} else {
+				if row.Status != "refund_pending" || row.RefundBy == uid {
+					c.Status(409)
+					return
+				}
+				row.Status = "refunded"
+				delta = row.Budget
+			}
+		case "rule-refund":
+			if row.Status != "disputed" || strings.TrimSpace(in.Reason) == "" {
+				c.Status(409)
+				return
+			}
+			row.Status = "refunded"
+			delta = row.Budget
+			row.Reason += "\n裁定退款：" + strings.TrimSpace(in.Reason)
+		case "complete", "rule-pay":
+			if action == "rule-pay" {
+				if row.Status != "disputed" || strings.TrimSpace(in.Reason) == "" {
+					c.Status(409)
+					return
+				}
+				row.Reason += "\n裁定结算：" + strings.TrimSpace(in.Reason)
+			} else if row.UserID != uid || row.Status != "assigned" {
 				c.Status(409)
 				return
 			}
@@ -130,6 +185,13 @@ func MarketChange(action string) gin.HandlerFunc {
 				err = e
 			} else if n, _ := rows.RowsAffected(); n != 1 {
 				err = errors.New("接单人账户不可用")
+			}
+			if err == nil {
+				var balance int64
+				balance, err = billing.SpendableBalanceTx(sess, row.Contractor)
+				if err == nil {
+					_, err = sess.Insert(&model.BillingTransaction{UserID: row.Contractor, CorrID: fmt.Sprintf("market:%d:settle", row.ID), Type: "market_income", Credits: row.Budget, BalanceAfter: balance, Metrics: model.JSON{"project_id": row.ID, "destination": "frozen_balance"}})
+				}
 			}
 			row.Status = "completed"
 		case "cancel":

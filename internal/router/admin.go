@@ -13,6 +13,8 @@ func registerAdminRoutes(authed *gin.RouterGroup, deps Dependencies) {
 	{
 		admin.GET("/market", handler.MarketList("review"))
 		admin.POST("/market/review", handler.MarketChange("review"))
+		admin.POST("/market/rule-refund", handler.MarketChange("rule-refund"))
+		admin.POST("/market/rule-pay", handler.MarketChange("rule-pay"))
 		admin.GET("/skills", handler.SkillsList("review"))
 		admin.PATCH("/skills/:id", handler.ReviewSkill)
 		admin.POST("/bot-keys", handler.CreateBotKey)
