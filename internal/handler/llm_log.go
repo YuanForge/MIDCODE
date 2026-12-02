@@ -519,7 +519,16 @@ func UserListLLMLogs(c *gin.Context) {
 	var total int64
 	var err error
 	includeTotal := c.Query("include_total") != "false"
-	if includeTotal {
+	counted := false
+	if includeTotal && f == (filterSet{}) {
+		// The baseline and transactional shards must be read in the same database snapshot.
+		counted, err = db.Engine.Context(c.Request.Context()).SQL(`SELECT coalesce((SELECT n FROM llm_user_count_base WHERE user_id=?),0)
+ +coalesce((SELECT sum(n) FROM llm_user_count_delta WHERE user_id=?),0) FROM llm_user_count_ready`, userID, userID).Get(&total)
+		if err != nil {
+			counted = false
+		}
+	}
+	if includeTotal && !counted {
 		countSess := applyFilters()
 		defer countSess.Close()
 		total, err = countSess.Count(new(model.LLMLog))
