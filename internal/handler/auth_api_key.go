@@ -34,6 +34,19 @@ func (h *AuthHandler) CreateAPIKey(c *gin.Context) {
 // GET /user/apikeys
 func (h *AuthHandler) ListAPIKeys(c *gin.Context) {
 	userID := c.MustGet("user_id").(int64)
+	if c.Query("view") == "options" {
+		var options []struct {
+			ID   int64  `json:"id"`
+			Name string `json:"name"`
+		}
+		err := db.Engine.Context(c.Request.Context()).Table("api_keys").Where("user_id=?", userID).Cols("id", "name").Desc("id").Find(&options)
+		if err != nil {
+			c.JSON(500, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(200, gin.H{"api_keys": options})
+		return
+	}
 	var keys []model.APIKey
 	if err := db.Engine.Where("user_id = ?", userID).
 		Cols("id", "name", "key_hash", "raw_key_enc", "key_type", "is_active", "last_used_at", "created_at").
@@ -64,6 +77,11 @@ func (h *AuthHandler) ListAPIKeys(c *gin.Context) {
 		CreatedAt     interface{} `json:"created_at"`
 	}
 
+	bindings, err := service.ListUserKeyGroups(c.Request.Context(), userID)
+	if err != nil {
+		c.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
 	items := make([]apiKeyItem, 0, len(keys))
 	for _, k := range keys {
 		rawKey := ""
@@ -85,10 +103,9 @@ func (h *AuthHandler) ListAPIKeys(c *gin.Context) {
 			keyType = "low_price"
 		}
 		stats := spendStats[k.ID]
-		groups, groupErr := service.ListAPIKeyModelGroups(c.Request.Context(), userID, k.ID)
-		if groupErr != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": groupErr.Error()})
-			return
+		groups := bindings[k.ID]
+		if groups == nil {
+			groups = []service.APIKeyModelGroupView{}
 		}
 		items = append(items, apiKeyItem{
 			ID:            k.ID,

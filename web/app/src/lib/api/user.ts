@@ -317,6 +317,7 @@ export const userApi = {
     http.get<{ items?: UserTransaction[]; transactions?: UserTransaction[]; total?: number }>('/user/transactions', {
       params: { page, size, ...(taskId ? { task_id: taskId } : {}), ...(corrId ? { corr_id: corrId } : {}), ...(apiKeyId ? { api_key_id: apiKeyId } : {}) },
     }),
+  listKeyOptions: () => http.get<{api_keys: Array<{id: number; name: string}>}>('/user/apikeys', {params: {view: 'options'}}),
   listApiKeys: () =>
     http.get<{ api_keys?: ApiKeyRecord[]; keys?: ApiKeyRecord[] } | ApiKeyRecord[]>('/user/apikeys'),
   createApiKey: (name: string, groupIds: number[]) =>

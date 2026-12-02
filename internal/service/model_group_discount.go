@@ -136,12 +136,14 @@ func parsePositiveJSONNumber(raw json.RawMessage) (float64, bool) {
 }
 
 type liteLLMPriceCache struct {
-	mu        sync.Mutex
-	client    *http.Client
-	url       string
-	now       func() time.Time
-	catalog   *liteLLMPriceCatalog
-	fetchedAt time.Time
+	mu         sync.Mutex
+	client     *http.Client
+	url        string
+	now        func() time.Time
+	catalog    *liteLLMPriceCatalog
+	fetchedAt  time.Time
+	retryAfter time.Time
+	lastError  error
 }
 
 func newLiteLLMPriceCache(client *http.Client, url string, now func() time.Time) *liteLLMPriceCache {
@@ -165,8 +167,18 @@ func (c *liteLLMPriceCache) Load(ctx context.Context) (*liteLLMPriceCatalog, err
 	if c.catalog != nil && now.Before(c.fetchedAt.Add(liteLLMPriceCacheTTL)) {
 		return c.catalog, nil
 	}
+	if now.Before(c.retryAfter) {
+		return c.catalog, c.lastError
+	}
 	catalog, err := c.fetch(ctx)
 	if err != nil {
+		if ctx.Err() == nil {
+			c.retryAfter = now.Add(30 * time.Second)
+			c.lastError = err
+			if c.catalog != nil {
+				c.lastError = nil
+			}
+		}
 		if c.catalog != nil {
 			return c.catalog, nil
 		}

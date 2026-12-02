@@ -167,7 +167,7 @@ func GetModelAvailability(c *gin.Context) {
 	sort.Strings(names)
 	key, _ := json.Marshal(names)
 	body, err := availabilityCache.get(c.Request.Context(), string(key), func() ([]byte, error) {
-		return loadModelAvailability(c.Request.Context(), names, visible)
+		return loadModelAvailability(c.Request.Context(), names)
 	})
 	if err != nil {
 		c.JSON(500, gin.H{"error": "模型统计暂时不可用"})
@@ -176,44 +176,54 @@ func GetModelAvailability(c *gin.Context) {
 	c.Data(http.StatusOK, "application/json; charset=utf-8", body)
 }
 
-func loadModelAvailability(ctx context.Context, names []string, visible map[string]struct{}) ([]byte, error) {
+func loadModelAvailability(ctx context.Context, names []string) ([]byte, error) {
 	args := []interface{}{time.Now().Add(-7 * 24 * time.Hour)}
 	placeholders := make([]string, 0, len(names))
 	for i, name := range names {
 		placeholders = append(placeholders, "$"+strconv.Itoa(i+2))
 		args = append(args, name)
 	}
-	rows, err := db.Engine.DB().QueryContext(ctx, `SELECT model,status,created_at,updated_at,jsonb_build_object('ttft',usage->'performance_ttft_ms','tps',usage->'performance_tps') FROM llm_logs WHERE created_at >= $1 AND model IN (`+strings.Join(placeholders, ",")+`) AND status <> 'pending' ORDER BY created_at ASC`, args...)
+	// Return one summary per model. The lateral lookup uses the model/time index
+	// and limits recent history independently of the seven-day percentiles.
+	query := `WITH samples AS (
+ SELECT model,status,greatest(0,trunc(extract(epoch FROM updated_at-created_at)*1000)::bigint) AS latency,
+ CASE WHEN status='ok' AND jsonb_typeof(usage->'performance_ttft_ms')='number' THEN (usage->>'performance_ttft_ms')::float8 END AS ttft,
+ CASE WHEN status='ok' AND jsonb_typeof(usage->'performance_tps')='number' THEN (usage->>'performance_tps')::float8 END AS tps
+ FROM llm_logs WHERE created_at >= $1 AND model IN (` + strings.Join(placeholders, ",") + `) AND status<>'pending'
+ ), totals AS (
+ SELECT model,count(*) AS total,count(*) FILTER(WHERE status='ok') AS success,
+ coalesce(percentile_disc(0.5) WITHIN GROUP(ORDER BY latency) FILTER(WHERE status='ok'),0) AS latency,
+ percentile_cont(0.5) WITHIN GROUP(ORDER BY ttft) FILTER(WHERE ttft>=0) AS ttft,
+ percentile_cont(0.5) WITHIN GROUP(ORDER BY tps) FILTER(WHERE tps>0) AS tps,
+ count(*) FILTER(WHERE ttft>=0) AS nt,count(*) FILTER(WHERE tps>0) AS ns
+ FROM samples GROUP BY model
+ )
+ SELECT t.*,r.recent FROM totals t CROSS JOIN LATERAL (
+ SELECT json_agg(json_build_object('status',status,'latency_ms',greatest(0,trunc(extract(epoch FROM updated_at-created_at)*1000)::bigint),
+ 'created_at',created_at AT TIME ZONE 'UTC') ORDER BY created_at,id) AS recent FROM (
+ SELECT id,status,created_at,updated_at FROM llm_logs WHERE model=t.model AND created_at >= $1 AND status<>'pending'
+ ORDER BY created_at DESC,id DESC LIMIT 60) latest
+ ) r ORDER BY t.model`
+	rows, err := db.Engine.DB().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	logs := make([]modelAvailabilityLog, 0)
+	result := make([]modelAvailabilitySummary, 0, len(names))
 	for rows.Next() {
-		var log modelAvailabilityLog
-		var metrics []byte
-		if err := rows.Scan(&log.Model, &log.Status, &log.CreatedAt, &log.UpdatedAt, &metrics); err != nil {
+		var item modelAvailabilitySummary
+		var recent []byte
+		if err := rows.Scan(&item.RoutingModel, &item.Total, &item.Success, &item.P50LatencyMS, &item.TTFTMS, &item.TPS, &item.TTFTSamples, &item.TPSSamples, &recent); err != nil {
 			return nil, err
 		}
-		var performance struct {
-			TTFT *float64 `json:"ttft"`
-			TPS  *float64 `json:"tps"`
+		if err := json.Unmarshal(recent, &item.Recent); err != nil {
+			return nil, err
 		}
-		if json.Unmarshal(metrics, &performance) == nil {
-			log.TTFTMS = performance.TTFT
-			log.TPS = performance.TPS
-		}
-		logs = append(logs, log)
+		item.Availability = float64(item.Success) * 100 / float64(item.Total)
+		result = append(result, item)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
-	}
-	aggregates := aggregateModelAvailability(logs, visible)
-	result := make([]modelAvailabilitySummary, 0, len(aggregates))
-	for _, name := range names {
-		if item, ok := aggregates[name]; ok {
-			result = append(result, item)
-		}
 	}
 	return json.Marshal(gin.H{"models": result})
 }

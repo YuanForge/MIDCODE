@@ -53,7 +53,8 @@ func (h *AuthHandler) ListModels(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": groupedErr.Error()})
 		return
 	}
-	vipGroups, vipErr := service.ListVIPGroups(c.Request.Context(), false)
+	var vipGroups []model.VIPGroup
+	vipErr := db.Engine.Context(c.Request.Context()).Cols("code", "name").Where("is_active=true").OrderBy("recharge_threshold,sort_order,id").Find(&vipGroups)
 	if vipErr != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": vipErr.Error()})
 		return

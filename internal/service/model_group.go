@@ -74,19 +74,15 @@ func providerSelectionAllowed(currentProviderID int64, provider model.ModelProvi
 }
 
 func ListModelGroups(ctx context.Context, includeInactive bool) ([]ModelGroupSummary, error) {
-	_ = ctx
-	query := db.Engine.Table("model_groups").Alias("mg").
-		Select(`mg.*, mp.name AS model_provider,
-            mp.is_active AS model_provider_active,
-            mp.sort_order AS model_provider_sort_order,
-            (SELECT COUNT(*) FROM model_group_models mgm WHERE mgm.group_id = mg.id) AS model_count`).
-		Join("INNER", "model_providers mp", "mp.id = mg.model_provider_id")
-	defer query.Close()
+	query := `SELECT mg.*, mp.name AS model_provider, mp.is_active AS model_provider_active,
+ mp.sort_order AS model_provider_sort_order, COALESCE(counts.n,0) AS model_count
+ FROM model_groups mg JOIN model_providers mp ON mp.id=mg.model_provider_id
+ LEFT JOIN (SELECT group_id, count(*) AS n FROM model_group_models GROUP BY group_id) counts ON counts.group_id=mg.id`
 	if !includeInactive {
-		query = query.Where("mg.is_active = true AND mp.is_active = true")
+		query += " WHERE mg.is_active AND mp.is_active"
 	}
 	var groups []ModelGroupSummary
-	if err := query.OrderBy("mp.sort_order ASC, mp.id ASC, mg.id DESC").Find(&groups); err != nil {
+	if err := db.Engine.Context(ctx).SQL(query + " ORDER BY mp.sort_order,mp.id,mg.id DESC").Find(&groups); err != nil {
 		return nil, err
 	}
 	return groups, nil

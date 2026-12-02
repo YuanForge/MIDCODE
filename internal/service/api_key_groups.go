@@ -124,6 +124,43 @@ func ListAPIKeyModelGroups(ctx context.Context, userID, keyID int64) ([]APIKeyMo
 	return result, nil
 }
 
+// ListUserKeyGroups enriches each distinct bound group once for the entire account.
+func ListUserKeyGroups(ctx context.Context, userID int64) (map[int64][]APIKeyModelGroupView, error) {
+	var bindings []model.APIKeyModelGroup
+	err := db.Engine.Context(ctx).SQL(`SELECT b.* FROM api_key_model_groups b JOIN api_keys k ON k.id=b.api_key_id WHERE k.user_id=? ORDER BY b.api_key_id,b.priority,b.id`, userID).Find(&bindings)
+	result := make(map[int64][]APIKeyModelGroupView)
+	if err != nil || len(bindings) == 0 {
+		return result, err
+	}
+	groups, err := ListModelGroups(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	wanted := map[int64]bool{}
+	for _, b := range bindings {
+		wanted[b.GroupID] = true
+	}
+	selected := groups[:0]
+	for _, g := range groups {
+		if wanted[g.ID] && g.IsActive {
+			selected = append(selected, g)
+		}
+	}
+	if err := enrichModelGroupOfficialDiscounts(ctx, selected); err != nil {
+		return nil, err
+	}
+	byID := map[int64]ModelGroupSummary{}
+	for _, g := range selected {
+		byID[g.ID] = g
+	}
+	for _, b := range bindings {
+		if g, ok := byID[b.GroupID]; ok {
+			result[b.APIKeyID] = append(result[b.APIKeyID], APIKeyModelGroupView{ID: b.ID, APIKeyID: b.APIKeyID, GroupID: b.GroupID, Priority: b.Priority, Group: g})
+		}
+	}
+	return result, nil
+}
+
 func ReplaceAPIKeyModelGroups(ctx context.Context, userID, keyID int64, groupIDs []int64) error {
 	if err := validateAPIKeyGroupSelection(groupIDs); err != nil {
 		return err

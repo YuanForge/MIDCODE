@@ -102,9 +102,7 @@ export function UserStatsPage() {
   const [range, setRange] = useState(() => usageRange("7d"));
   const [apiKey, setApiKey] = useState("");
   const keys = useAsync(async () => {
-    const result = await userApi.listApiKeys();
-    return (Array.isArray(result) ? result : result.api_keys ?? result.keys ?? [])
-      .filter(key => key.id).map(({ id, name }) => ({ id, name }));
+    return (await userApi.listKeyOptions()).api_keys ?? [];
   }, []);
   const [model, setModel] = useState("");
   const [bucket, setBucket] = useState<"hour" | "day">("day");
