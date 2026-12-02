@@ -50,8 +50,9 @@ SELECT to_char(day,'MM-DD') AS day,sum(success) AS success,sum(failed) AS failed
 
  UNION ALL
  SELECT s.day,count(*) FILTER(WHERE l.status='ok'),count(*) FILTER(WHERE l.status='error')
- FROM spans s JOIN llm_logs l ON l.user_id=? AND l.created_at>=coalesce(s.until,s.day::timestamp)
- AND l.created_at<s.day+interval '1 day' GROUP BY s.day
+ FROM spans s CROSS JOIN LATERAL (SELECT status FROM llm_logs WHERE user_id=?
+ AND created_at>=coalesce(s.until,s.day::timestamp) AND created_at<s.day+interval '1 day' OFFSET 0) l
+ WHERE coalesce(s.until,s.day::timestamp)<s.day+interval '1 day' GROUP BY s.day
  ) counts GROUP BY day ORDER BY day`, weekStart.Format("2006-01-02"), todayEnd.Format("2006-01-02"), userID, userID, userID)
 	if err != nil {
 		c.JSON(500, gin.H{"error": "调用统计暂时不可用，请稍后重试"})

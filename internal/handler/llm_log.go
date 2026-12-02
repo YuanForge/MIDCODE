@@ -105,17 +105,21 @@ func coalesceTokenPrice(stored *int64, fallback *int64) *int64 {
 }
 
 func displayTokenPriceMeta(ch *model.Channel, stored tokenPriceMeta, historicalGroup string, fallbackGroup string) tokenPriceMeta {
+	return displayTokenPriceWith(ch, stored, historicalGroup, fallbackGroup, resolveTokenPriceMeta)
+}
+
+func displayTokenPriceWith(ch *model.Channel, stored tokenPriceMeta, historicalGroup, fallbackGroup string, resolve func(*model.Channel, string) tokenPriceMeta) tokenPriceMeta {
 	if strings.TrimSpace(historicalGroup) != "" {
-		basePrice := resolveTokenPriceMeta(ch, "")
+		basePrice := resolve(ch, "")
 		legacyGroupPrice := resolveLegacyGroupTokenPriceMeta(ch, historicalGroup)
-		groupPrice := resolveTokenPriceMeta(ch, historicalGroup)
+		groupPrice := resolve(ch, historicalGroup)
 		return tokenPriceMeta{
 			InputPricePer1MTokens:  replaceStoredLegacyTokenPrice(stored.InputPricePer1MTokens, basePrice.InputPricePer1MTokens, legacyGroupPrice.InputPricePer1MTokens, groupPrice.InputPricePer1MTokens),
 			OutputPricePer1MTokens: replaceStoredLegacyTokenPrice(stored.OutputPricePer1MTokens, basePrice.OutputPricePer1MTokens, legacyGroupPrice.OutputPricePer1MTokens, groupPrice.OutputPricePer1MTokens),
 		}
 	}
 
-	fallbackPrice := resolveTokenPriceMeta(ch, fallbackGroup)
+	fallbackPrice := resolve(ch, fallbackGroup)
 	return tokenPriceMeta{
 		InputPricePer1MTokens:  coalesceTokenPrice(stored.InputPricePer1MTokens, fallbackPrice.InputPricePer1MTokens),
 		OutputPricePer1MTokens: coalesceTokenPrice(stored.OutputPricePer1MTokens, fallbackPrice.OutputPricePer1MTokens),
@@ -512,14 +516,19 @@ func UserListLLMLogs(c *gin.Context) {
 		return s
 	}
 
-	countSess := applyFilters()
-	defer countSess.Close()
-	total, err := countSess.Count(new(model.LLMLog))
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败，请稍后重试"})
-		return
-	}
+	var total int64
+	var err error
+	includeTotal := c.Query("include_total") != "false"
+	if includeTotal {
+		countSess := applyFilters()
+		defer countSess.Close()
+		total, err = countSess.Count(new(model.LLMLog))
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败，请稍后重试"})
+			return
+		}
 
+	}
 	var logs []model.LLMLog
 	// 用户列表不返回 upstream_request / upstream_response / upstream_url 等上游信息
 	listSess := applyFilters()
@@ -565,16 +574,34 @@ func UserListLLMLogs(c *gin.Context) {
 		CreditsCharged  int64    `json:"credits_charged"`
 		CacheHitPercent *float64 `json:"cache_hit_percent"`
 	}
+	var vip []model.VIPGroup
+	if len(logs) > 0 {
+		if err := db.Engine.Context(c.Request.Context()).Cols("code", "discount_bps").Where("is_active=true").Find(&vip); err != nil {
+			c.JSON(500, gin.H{"error": "折扣读取失败"})
+			return
+		}
+	}
+	rates := make(map[string]int64, len(vip))
+	for _, g := range vip {
+		rates[g.Code] = g.DiscountBps
+	}
+	resolve := func(ch *model.Channel, group string) tokenPriceMeta {
+		if ch == nil || ch.BillingType != "token" || ch.BillingConfig == nil {
+			return tokenPriceMeta{}
+		}
+		cfg := model.JSON(billingcalc.EffectivePricingConfigWithDiscount(billingcalc.ChannelContextConfig(ch), group, rates[strings.TrimSpace(group)]))
+		return tokenPriceMeta{InputPricePer1MTokens: configInt64Ptr(cfg, "input_price_per_1m_tokens"), OutputPricePer1MTokens: configInt64Ptr(cfg, "output_price_per_1m_tokens")}
+	}
 	result := make([]logWithCredits, len(logs))
 	for i, l := range logs {
 		if l.ErrorMsg != "" {
 			l.ErrorMsg = service.UserFacingErrorMessage(l.ErrorMsg)
 		}
 		ch := channelMap[l.ChannelID]
-		displayPrice := displayTokenPriceMeta(&ch, tokenPriceMeta{
+		displayPrice := displayTokenPriceWith(&ch, tokenPriceMeta{
 			InputPricePer1MTokens:  l.InputPricePer1MTokens,
 			OutputPricePer1MTokens: l.OutputPricePer1MTokens,
-		}, logGroupMap[l.CorrID], groupName)
+		}, logGroupMap[l.CorrID], groupName, resolve)
 		l.InputPricePer1MTokens = displayPrice.InputPricePer1MTokens
 		l.OutputPricePer1MTokens = displayPrice.OutputPricePer1MTokens
 		result[i] = logWithCredits{
@@ -585,12 +612,16 @@ func UserListLLMLogs(c *gin.Context) {
 		}
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"logs":      result,
-		"total":     total,
+	response := gin.H{
+		"logs": result,
+
 		"page":      page,
 		"page_size": pageSize,
-	})
+	}
+	if includeTotal {
+		response["total"] = total
+	}
+	c.JSON(http.StatusOK, response)
 }
 
 // GET /v1/llm-logs/:id  （用户查自己某条日志的完整详情，只含用户可见字段）

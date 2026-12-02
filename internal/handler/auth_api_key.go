@@ -34,6 +34,26 @@ func (h *AuthHandler) CreateAPIKey(c *gin.Context) {
 // GET /user/apikeys
 func (h *AuthHandler) ListAPIKeys(c *gin.Context) {
 	userID := c.MustGet("user_id").(int64)
+	if c.Query("view") == "dashboard" {
+		type summary struct {
+			ID                int64  `json:"id"`
+			Name              string `json:"name"`
+			IsActive          bool   `json:"is_active"`
+			KeyPrefix         string `json:"key_prefix"`
+			NeedsGroupBinding bool   `json:"needs_group_binding"`
+		}
+		keys := []summary{}
+		err := db.Engine.Context(c.Request.Context()).SQL(`SELECT k.id,k.name,k.is_active,left(k.key_hash,12) AS key_prefix,
+ NOT EXISTS (SELECT 1 FROM api_key_model_groups b JOIN model_groups g ON g.id=b.group_id AND g.is_active
+ JOIN model_providers p ON p.id=g.model_provider_id WHERE b.api_key_id=k.id) AS needs_group_binding
+ FROM api_keys k WHERE k.user_id=? ORDER BY k.id DESC`, userID).Find(&keys)
+		if err != nil {
+			c.JSON(500, gin.H{"error": "密钥读取失败"})
+			return
+		}
+		c.JSON(200, gin.H{"api_keys": keys})
+		return
+	}
 	if c.Query("view") == "options" {
 		var options []struct {
 			ID   int64  `json:"id"`

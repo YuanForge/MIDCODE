@@ -106,12 +106,11 @@ export function UserDashboardPage() {
   const stats = useAsync(async () => signedIn ? userApi.getStats() : EMPTY.stats, EMPTY.stats, [signedIn])
   const keys = useAsync(async () => {
     if (!signedIn) return EMPTY.keys
-    const result = await userApi.listApiKeys()
-    return Array.isArray(result) ? result : result.api_keys ?? result.keys ?? []
+    return (await userApi.listDashboardKeys()).api_keys
   }, EMPTY.keys, [signedIn])
   const logs = useAsync(async () => {
     if (!signedIn) return EMPTY.logs
-    const result = await userApi.listLogs({page: 1, page_size: RECENT})
+    const result = await userApi.listLogs({page: 1, page_size: RECENT, include_total: false})
     return result.logs ?? result.items ?? []
   }, EMPTY.logs, [signedIn])
   const data = { balance: balance.data, stats: stats.data, keys: keys.data, logs: logs.data }
