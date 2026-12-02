@@ -233,7 +233,45 @@ type apiKeySpendStats struct {
 
 func loadAPIKeySpendStats(userID int64) (map[int64]apiKeySpendStats, error) {
 	todayStart, todayEnd := shanghaiDayRange(time.Now())
-	rows, err := db.Engine.QueryString(`
+	rows, err := db.Engine.QueryString(`WITH legacy AS (
+ SELECT b.created_at::date AS day,-b.credits::numeric AS amount,
+ (SELECT max(t.api_key_id) FROM billing_transactions t WHERE t.user_id=b.user_id
+ AND t.corr_id=b.corr_id AND t.corr_id<>'' AND t.api_key_id>0 AND t.type IN (`+consumptionTransactionTypes+`)) AS api_key_id
+ FROM billing_transactions b WHERE b.user_id=? AND b.type='refund' AND (b.api_key_id IS NULL OR b.api_key_id<=0) AND b.corr_id<>''
+ ), amounts AS (
+ SELECT api_key_id,day,credits AS amount FROM key_spend_base WHERE user_id=?
+ UNION ALL SELECT api_key_id,day,credits FROM key_spend_changes WHERE user_id=?
+ UNION ALL SELECT api_key_id,day,amount FROM legacy WHERE api_key_id>0
+ ) SELECT api_key_id,sum(amount) AS total_consumed,coalesce(sum(amount) FILTER(WHERE day=?::date),0) AS today_consumed
+ FROM amounts WHERE EXISTS(SELECT 1 FROM key_spend_ready) GROUP BY api_key_id
+ UNION ALL SELECT -1,0,0 WHERE NOT EXISTS(SELECT 1 FROM key_spend_ready)`, userID, userID, userID, todayStart.Format("2006-01-02"))
+	if err != nil || (len(rows) == 1 && rows[0]["api_key_id"] == "-1") {
+		rows, err = rawAPIKeySpend(userID, todayStart, todayEnd)
+	}
+	if err != nil {
+		return nil, err
+	}
+	stats := make(map[int64]apiKeySpendStats, len(rows))
+	for _, row := range rows {
+		keyID := parseInt64Field(row, "api_key_id")
+		if keyID <= 0 {
+			continue
+		}
+		total := parseInt64Field(row, "total_consumed")
+		today := parseInt64Field(row, "today_consumed")
+		if total < 0 {
+			total = 0
+		}
+		if today < 0 {
+			today = 0
+		}
+		stats[keyID] = apiKeySpendStats{TotalConsumed: total, TodayConsumed: today}
+	}
+	return stats, nil
+}
+
+func rawAPIKeySpend(userID int64, todayStart, todayEnd time.Time) ([]map[string]string, error) {
+	return db.Engine.QueryString(`
 		WITH corr_keys AS (
 			SELECT corr_id, MAX(api_key_id) AS api_key_id
 			FROM billing_transactions
@@ -267,26 +305,6 @@ func loadAPIKeySpendStats(userID int64) (map[int64]apiKeySpendStats, error) {
 		FROM attributed
 		WHERE stats_api_key_id > 0
 		GROUP BY stats_api_key_id`, userID, userID, userID, todayStart, todayEnd)
-	if err != nil {
-		return nil, err
-	}
-	stats := make(map[int64]apiKeySpendStats, len(rows))
-	for _, row := range rows {
-		keyID := parseInt64Field(row, "api_key_id")
-		if keyID <= 0 {
-			continue
-		}
-		total := parseInt64Field(row, "total_consumed")
-		today := parseInt64Field(row, "today_consumed")
-		if total < 0 {
-			total = 0
-		}
-		if today < 0 {
-			today = 0
-		}
-		stats[keyID] = apiKeySpendStats{TotalConsumed: total, TodayConsumed: today}
-	}
-	return stats, nil
 }
 
 func parseInt64Field(row map[string]string, key string) int64 {
