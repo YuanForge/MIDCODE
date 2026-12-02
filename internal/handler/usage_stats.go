@@ -6,6 +6,7 @@ import (
 	"fanapi/internal/db"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -178,7 +179,22 @@ func GetUserUsageStats(c *gin.Context) {
 	if c.Query("compare") == "false" {
 		scanStart = start
 	}
-	rows, err := db.Engine.DB().QueryContext(ctx, usageReportSQL, c.MustGet("user_id").(int64), wall(scanStart), wall(end), wall(start), bucket)
+	query := usageReportSQL
+	var keyID int64
+	if raw, present := c.GetQuery("api_key_id"); present {
+		keyID, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || keyID <= 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的 API Key 编号"})
+			return
+		}
+		// Account rollups have no key dimension. Apply the key before aggregating logs.
+		query = strings.Replace(usageStatsQuery, "WHERE ll.user_id = $1", "WHERE ll.user_id = $1 AND ll.api_key_id = $6", 1)
+	}
+	args := []any{c.MustGet("user_id").(int64), wall(scanStart), wall(end), wall(start), bucket}
+	if keyID > 0 {
+		args = append(args, keyID)
+	}
+	rows, err := db.Engine.DB().QueryContext(ctx, query, args...)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "统计暂时不可用，请稍后重试"})
 		return

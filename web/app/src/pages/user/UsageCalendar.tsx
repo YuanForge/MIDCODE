@@ -23,7 +23,7 @@ function emptyYear(): CalendarDay[] {
   return Array.from({length:365}, (_, i) => ({ at: new Date(today - (364-i)*day).toISOString().slice(0,10) }))
 }
 
-function Calendar({ paused }: { paused: boolean }) {
+function Calendar({ paused, apiKey, model }: { paused: boolean; apiKey: string; model: string }) {
   const [data, setData] = useState(emptyYear)
   const [attempt, retry] = useState(0)
   const [busy, setBusy] = useState(true)
@@ -42,7 +42,7 @@ function Calendar({ paused }: { paused: boolean }) {
       try {
         const result = await userApi.getUsageStats({
           start_at: new Date(start+lo*day).toISOString(),
-          end_at: new Date(start+hi*day).toISOString(), bucket:'day', compare:false
+          end_at: new Date(start+hi*day).toISOString(), bucket:'day', compare:false, api_key_id:apiKey || undefined, model:model || undefined
         }, signal)
         if (signal.aborted) return
         if (result.points.length !== hi-lo) throw Error('返回的日期不完整')
@@ -74,7 +74,7 @@ function Calendar({ paused }: { paused: boolean }) {
     }
     run().catch(()=>{ if (!signal.aborted) setError('加载中断') }).finally(()=>{ if (!signal.aborted) setBusy(false) })
     return () => controller.abort()
-  }, [attempt, completed, start, paused])
+  }, [attempt, completed, start, paused, apiKey, model])
   const loaded = data.filter(d=>d.point).length
   const complete = loaded === 365
   const [metric, setMetric] = useState<Metric>('requests')
@@ -124,6 +124,6 @@ function Calendar({ paused }: { paused: boolean }) {
   </section>
 }
 
-export function UsageCalendar({revision, paused}: {revision:number; paused:boolean}) {
-  return <Calendar key={revision} paused={paused}/>
+export function UsageCalendar({revision, paused, apiKey, model}: {revision:number; paused:boolean; apiKey:string; model:string}) {
+  return <Calendar key={JSON.stringify([revision, apiKey, model])} paused={paused} apiKey={apiKey} model={model}/>
 }

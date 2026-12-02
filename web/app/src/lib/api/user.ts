@@ -296,7 +296,7 @@ export type UsageStatsResponse = {
 export const userApi = {
   getDailyKeySpend: (params: { start_at: string; end_at: string }) =>
     http.get<{ items: Array<{ day: string; id: number; name: string; credits: number }> }>('/user/stats/key-daily', { params }),
-  getUsageStats: (params: { start_at: string; end_at: string; bucket: 'hour' | 'day'; model?: string; compare?: false }, signal?: AbortSignal) =>
+  getUsageStats: (params: { start_at: string; end_at: string; bucket: 'hour' | 'day'; api_key_id?: string; model?: string; compare?: false }, signal?: AbortSignal) =>
     http.get<UsageStatsResponse>('/user/stats/usage', { params, signal, timeout: 65000 }),
 
   getTransferBalance: () => http.get<{ credits: number }>('/user/credits/transfer-balance'),

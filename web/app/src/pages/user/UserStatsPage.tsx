@@ -1,4 +1,3 @@
-import { exactCredits } from "@/lib/formatters/credits";
 import { UsageCalendar } from './UsageCalendar';
 import { useMemo, useState } from "react";
 import {
@@ -8,7 +7,7 @@ import {
   InfoIcon,
   RefreshCwIcon,
 } from "lucide-react";
-import { Popover, ToggleGroup as TogglePrimitive } from "radix-ui";
+import { ToggleGroup as TogglePrimitive } from "radix-ui";
 import { TableEmpty } from "@/components/shared/TableEmpty";
 import { TablePagination } from "@/components/shared/TablePagination";
 import {
@@ -101,6 +100,12 @@ function MetricSwitch({
 export function UserStatsPage() {
   const [preset, setPreset] = useState<UsagePreset>("7d");
   const [range, setRange] = useState(() => usageRange("7d"));
+  const [apiKey, setApiKey] = useState("");
+  const keys = useAsync(async () => {
+    const result = await userApi.listApiKeys();
+    return (Array.isArray(result) ? result : result.api_keys ?? result.keys ?? [])
+      .filter(key => key.id).map(({ id, name }) => ({ id, name }));
+  }, []);
   const [model, setModel] = useState("");
   const [bucket, setBucket] = useState<"hour" | "day">("day");
   const [metric, setMetric] = useState<UsageMetric>("requests");
@@ -115,9 +120,9 @@ export function UserStatsPage() {
   const [dateError, setDateError] = useState("");
   const { data, loading, error, reload } = useAsync(
     () =>
-      userApi.getUsageStats({ ...range, bucket, model: model || undefined }),
+      userApi.getUsageStats({ ...range, bucket, api_key_id: apiKey || undefined, model: model || undefined }),
     emptyUsage,
-    [range.start_at, range.end_at, bucket, model],
+    [range.start_at, range.end_at, bucket, model, apiKey],
   );
   const unavailable = loading || !!error;
   const sorted = useMemo(
@@ -204,7 +209,6 @@ export function UserStatsPage() {
       setCustomOpen(true);
       return;
     }
-    setKeyPage(1);
     setPreset(value);
     setRange(usageRange(value));
     setBucket(value === "today" || value === "yesterday" ? "hour" : "day");
@@ -227,20 +231,12 @@ export function UserStatsPage() {
       return;
     }
     setRange({ start_at: start.toISOString(), end_at: end.toISOString() });
-    setKeyPage(1);
     setPreset("custom");
     setBucket(duration <= 86400_000 ? "hour" : "day");
     setPage(1);
     setCustomOpen(false);
   }
   const [calendarRevision, refreshCalendar] = useState(0);
-  const daily = useAsync(() => userApi.getDailyKeySpend(range), { items: [] }, [range.start_at, range.end_at, calendarRevision]);
-  const [keyPage, setKeyPage] = useState(1);
-  const [feeKey, setFeeKey] = useState("");
-  const keyChoices = useMemo(() => new Map(daily.data.items.map(row => [String(row.id), row.name || "API Key"])), [daily.data.items]);
-  const activeFeeKey = keyChoices.has(feeKey) ? feeKey : "";
-  const feeRows = useMemo(() => activeFeeKey ? daily.data.items.filter(row => String(row.id) === activeFeeKey) : daily.data.items, [activeFeeKey, daily.data.items]);
-  const dailyPage = Math.min(keyPage, Math.max(1, Math.ceil(feeRows.length / pageSize)));
   function refresh() {
     refreshCalendar(n => n + 1);
     if (preset !== "custom" && preset !== "yesterday")
@@ -271,7 +267,7 @@ export function UserStatsPage() {
           刷新
         </Button>
       </header>
-      <UsageCalendar revision={calendarRevision} paused={loading} />
+      <UsageCalendar revision={calendarRevision} paused={loading} apiKey={apiKey} model={model} />
       <Card className="py-3">
         <CardContent className="flex flex-wrap items-center gap-3">
           <TogglePrimitive.Root
@@ -309,39 +305,16 @@ export function UserStatsPage() {
               .slice(0, 10)
               .replaceAll("-", "/")}
           </span>
-          <Popover.Root>
-            <Popover.Trigger asChild>
-              <Button variant="outline" className="w-full sm:ml-auto sm:w-auto">Key 每日费用</Button>
-            </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Content align="end" sideOffset={6} collisionPadding={12} aria-label="API Key 每日费用"
-                className="z-50 max-h-[var(--radix-popover-content-available-height)] w-[min(30rem,calc(100vw-1.5rem))] space-y-3 overflow-auto rounded-lg border bg-popover p-4 text-popover-foreground shadow-lg">
-                <NativeSelect aria-label="选择费用明细的 Key" value={activeFeeKey} onChange={e => { setFeeKey(e.target.value); setKeyPage(1); }}>
-                  <option value="">全部 API Key</option>
-                  {Array.from(keyChoices, ([id, name]) => <option key={id} value={id}>{name} #{id}</option>)}
-                </NativeSelect>
-                <p className="text-xs text-muted-foreground">所选时段内全部模型的净消费，退款计入到账当天。</p>
-          {daily.loading ? <Skeleton className="h-24 w-full" /> : daily.error ? (
-            <Button variant="outline" onClick={daily.reload}>费用加载失败，点击重试</Button>
-          ) : feeRows.length === 0 ? <p>所选时段暂无 Key 费用记录</p> : (
-            <Table><TableHeader><TableRow>
-              <TableHead>日期</TableHead><TableHead>API Key</TableHead><TableHead className="text-right">净消费（元）</TableHead>
-            </TableRow></TableHeader><TableBody>
-              {feeRows.slice((dailyPage-1)*pageSize,dailyPage*pageSize).map(row => (
-                <TableRow key={row.day + "-" + row.id}>
-                  <TableCell>{row.day}</TableCell>
-                  <TableCell>{row.name || "API Key"} <span className="text-muted-foreground">#{row.id}</span></TableCell>
-                  <TableCell className="text-right tabular-nums">{exactCredits(row.credits, 2)}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody></Table>
-          )}
-
-        {!daily.loading && !daily.error && feeRows.length > pageSize &&
-          <TablePagination current={dailyPage} total={feeRows.length} pageSize={pageSize} onChange={setKeyPage} />}
-              </Popover.Content>
-            </Popover.Portal>
-          </Popover.Root>
+          <NativeSelect
+            aria-label="筛选 API Key"
+            value={apiKey}
+            onChange={e => { setApiKey(e.target.value); setPage(1); }}
+            className="w-full sm:ml-auto sm:w-48"
+          >
+            <option value="">全部 Key</option>
+            {keys.data.map(key => <option key={key.id} value={key.id}>{key.name || "API Key"} #{key.id}</option>)}
+          </NativeSelect>
+          {keys.error && <Button variant="outline" onClick={keys.reload}>重新加载 Key</Button>}
           <NativeSelect
             aria-label="筛选模型"
             value={model}
