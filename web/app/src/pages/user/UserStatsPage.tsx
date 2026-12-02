@@ -1,3 +1,4 @@
+import { exactCredits } from "@/lib/formatters/credits";
 import { UsageCalendar } from './UsageCalendar';
 import { useMemo, useState } from "react";
 import {
@@ -203,6 +204,7 @@ export function UserStatsPage() {
       setCustomOpen(true);
       return;
     }
+    setKeyPage(1);
     setPreset(value);
     setRange(usageRange(value));
     setBucket(value === "today" || value === "yesterday" ? "hour" : "day");
@@ -225,12 +227,16 @@ export function UserStatsPage() {
       return;
     }
     setRange({ start_at: start.toISOString(), end_at: end.toISOString() });
+    setKeyPage(1);
     setPreset("custom");
     setBucket(duration <= 86400_000 ? "hour" : "day");
     setPage(1);
     setCustomOpen(false);
   }
   const [calendarRevision, refreshCalendar] = useState(0);
+  const daily = useAsync(() => userApi.getDailyKeySpend(range), { items: [] }, [range.start_at, range.end_at, calendarRevision]);
+  const [keyPage, setKeyPage] = useState(1);
+  const dailyPage = Math.min(keyPage, Math.max(1, Math.ceil(daily.data.items.length / pageSize)));
   function refresh() {
     refreshCalendar(n => n + 1);
     if (preset !== "custom" && preset !== "yesterday")
@@ -647,6 +653,31 @@ export function UserStatsPage() {
             className="rounded-none border-x-0 border-b-0"
           />
         ) : null}
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle><h2>API Key 每日费用</h2></CardTitle>
+          <p className="text-sm text-muted-foreground">按北京时间汇总所选时段内全部模型的账单，退款计入到账当天。仅列出有扣费或退款的 Key。</p>
+        </CardHeader>
+        <CardContent>
+          {daily.loading ? <Skeleton className="h-24 w-full" /> : daily.error ? (
+            <Button variant="outline" onClick={daily.reload}>费用加载失败，点击重试</Button>
+          ) : daily.data.items.length === 0 ? <p>所选时段暂无 Key 费用记录</p> : (
+            <Table><TableHeader><TableRow>
+              <TableHead>日期</TableHead><TableHead>API Key</TableHead><TableHead className="text-right">净消费（元）</TableHead>
+            </TableRow></TableHeader><TableBody>
+              {daily.data.items.slice((dailyPage-1)*pageSize,dailyPage*pageSize).map(row => (
+                <TableRow key={row.day + "-" + row.id}>
+                  <TableCell>{row.day}</TableCell>
+                  <TableCell>{row.name || "API Key"} <span className="text-muted-foreground">#{row.id}</span></TableCell>
+                  <TableCell className="text-right tabular-nums">{exactCredits(row.credits, 2)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody></Table>
+          )}
+        </CardContent>
+        {!daily.loading && !daily.error && daily.data.items.length > pageSize &&
+          <TablePagination current={dailyPage} total={daily.data.items.length} pageSize={pageSize} onChange={setKeyPage} />}
       </Card>
       <p className="text-xs leading-6 text-muted-foreground">
         统计范围：API
