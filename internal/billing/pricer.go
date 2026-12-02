@@ -290,7 +290,18 @@ func applyVIPDiscount(cfg map[string]interface{}, group string) map[string]inter
 	if group == "" || cfg == nil {
 		return cfg
 	}
-	discountBps := lookupVIPDiscountBps(group)
+	return discountedConfig(cfg, lookupVIPDiscountBps(group))
+}
+
+// EffectivePricingConfigWithDiscount uses the active VIP rate already loaded by the catalog.
+func EffectivePricingConfigWithDiscount(cfg map[string]interface{}, group string, bps int64) map[string]interface{} {
+	if group == "" || cfg == nil {
+		return cfg
+	}
+	return discountedConfig(applyGroupPricing(cfg, group), bps)
+}
+
+func discountedConfig(cfg map[string]interface{}, discountBps int64) map[string]interface{} {
 	if discountBps <= 0 || discountBps >= 10000 {
 		return cfg
 	}

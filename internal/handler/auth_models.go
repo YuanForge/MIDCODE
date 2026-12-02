@@ -54,7 +54,7 @@ func (h *AuthHandler) ListModels(c *gin.Context) {
 		return
 	}
 	var vipGroups []model.VIPGroup
-	vipErr := db.Engine.Context(c.Request.Context()).Cols("code", "name").Where("is_active=true").OrderBy("recharge_threshold,sort_order,id").Find(&vipGroups)
+	vipErr := db.Engine.Context(c.Request.Context()).Cols("code", "name", "discount_bps").Where("is_active=true").OrderBy("recharge_threshold,sort_order,id").Find(&vipGroups)
 	if vipErr != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": vipErr.Error()})
 		return
@@ -89,7 +89,7 @@ func (h *AuthHandler) ListModels(c *gin.Context) {
 		contextPricing = contextPricing && ch.BillingType == "token"
 		vipPrices := make([]vipPriceInfo, 0, len(vipGroups))
 		for _, vip := range vipGroups {
-			cfg := model.JSON(billingcalc.EffectivePricingConfig(map[string]interface{}(ch.BillingConfig), vip.Code))
+			cfg := model.JSON(billingcalc.EffectivePricingConfigWithDiscount(ch.BillingConfig, vip.Code, vip.DiscountBps))
 			vipPrices = append(vipPrices, vipPriceInfo{Code: vip.Code, Name: vip.Name, PriceDisplay: buildPriceDisplay(ch.BillingType, cfg)})
 		}
 		itemInfo := byModel[modelName]
