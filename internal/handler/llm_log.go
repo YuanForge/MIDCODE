@@ -522,8 +522,8 @@ func UserListLLMLogs(c *gin.Context) {
 	counted := false
 	if includeTotal && f == (filterSet{}) {
 		// The baseline and transactional shards must be read in the same database snapshot.
-		counted, err = db.Engine.Context(c.Request.Context()).SQL(`SELECT coalesce((SELECT n FROM llm_user_count_base WHERE user_id=?),0)
- +coalesce((SELECT sum(n) FROM llm_user_count_delta WHERE user_id=?),0) FROM llm_user_count_ready`, userID, userID).Get(&total)
+		counted, err = db.Engine.Context(c.Request.Context()).SQL(`SELECT coalesce((SELECT sum(n) FROM llm_user_block_base WHERE user_id=?),0)
+ +coalesce((SELECT sum(n) FROM llm_user_block_delta WHERE user_id=?),0) FROM llm_user_block_ready`, userID, userID).Get(&total)
 		if err != nil {
 			counted = false
 		}
@@ -542,10 +542,30 @@ func UserListLLMLogs(c *gin.Context) {
 	// 用户列表不返回 upstream_request / upstream_response / upstream_url 等上游信息
 	listSess := applyFilters()
 	defer listSess.Close()
-	err = listSess.Cols("id", "api_key_id", "channel_id", "corr_id", "model",
-		"input_price_per_1m_tokens", "output_price_per_1m_tokens", "is_stream",
-		"upstream_status", "usage", "status", "error_msg", "created_at", "updated_at").
-		OrderBy("id DESC").Limit(pageSize, offset).Find(&logs)
+	// Seek to the ID block containing the requested offset. Counts and rows use
+	// one statement snapshot. At most one block of matching rows is skipped.
+	if f == (filterSet{}) && offset >= 2000 && counted {
+		err = db.Engine.Context(c.Request.Context()).SQL(`WITH blocks AS (
+ SELECT block_id,sum(n) AS n FROM (
+ SELECT block_id,n FROM llm_user_block_base WHERE user_id=?
+ UNION ALL SELECT block_id,n FROM llm_user_block_delta WHERE user_id=?
+ ) parts GROUP BY block_id HAVING sum(n)>0
+ ), ranked AS (
+ SELECT block_id,n,sum(n) OVER(ORDER BY block_id DESC) AS last_row FROM blocks
+ ), anchor AS (
+ SELECT block_id,(? - (last_row-n))::bigint AS skip FROM ranked WHERE last_row>? ORDER BY block_id DESC LIMIT 1
+ )
+ SELECT l.* FROM anchor a CROSS JOIN LATERAL (
+ SELECT id,api_key_id,channel_id,corr_id,model,input_price_per_1m_tokens,output_price_per_1m_tokens,is_stream,
+ upstream_status,usage,status,error_msg,created_at,updated_at FROM llm_logs
+ WHERE user_id=? AND id < (a.block_id+1)*4096 ORDER BY id DESC LIMIT ? OFFSET a.skip) l ORDER BY l.id DESC`,
+			userID, userID, offset, offset, userID, pageSize).Find(&logs)
+	} else {
+		err = listSess.Cols("id", "api_key_id", "channel_id", "corr_id", "model",
+			"input_price_per_1m_tokens", "output_price_per_1m_tokens", "is_stream",
+			"upstream_status", "usage", "status", "error_msg", "created_at", "updated_at").
+			OrderBy("id DESC").Limit(pageSize, offset).Find(&logs)
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败，请稍后重试"})
 		return
