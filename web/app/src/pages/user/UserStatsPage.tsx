@@ -8,7 +8,7 @@ import {
   InfoIcon,
   RefreshCwIcon,
 } from "lucide-react";
-import { ToggleGroup as TogglePrimitive } from "radix-ui";
+import { Popover, ToggleGroup as TogglePrimitive } from "radix-ui";
 import { TableEmpty } from "@/components/shared/TableEmpty";
 import { TablePagination } from "@/components/shared/TablePagination";
 import {
@@ -236,7 +236,11 @@ export function UserStatsPage() {
   const [calendarRevision, refreshCalendar] = useState(0);
   const daily = useAsync(() => userApi.getDailyKeySpend(range), { items: [] }, [range.start_at, range.end_at, calendarRevision]);
   const [keyPage, setKeyPage] = useState(1);
-  const dailyPage = Math.min(keyPage, Math.max(1, Math.ceil(daily.data.items.length / pageSize)));
+  const [feeKey, setFeeKey] = useState("");
+  const keyChoices = useMemo(() => new Map(daily.data.items.map(row => [String(row.id), row.name || "API Key"])), [daily.data.items]);
+  const activeFeeKey = keyChoices.has(feeKey) ? feeKey : "";
+  const feeRows = useMemo(() => activeFeeKey ? daily.data.items.filter(row => String(row.id) === activeFeeKey) : daily.data.items, [activeFeeKey, daily.data.items]);
+  const dailyPage = Math.min(keyPage, Math.max(1, Math.ceil(feeRows.length / pageSize)));
   function refresh() {
     refreshCalendar(n => n + 1);
     if (preset !== "custom" && preset !== "yesterday")
@@ -305,6 +309,39 @@ export function UserStatsPage() {
               .slice(0, 10)
               .replaceAll("-", "/")}
           </span>
+          <Popover.Root>
+            <Popover.Trigger asChild>
+              <Button variant="outline" className="w-full sm:ml-auto sm:w-auto">Key 每日费用</Button>
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Content align="end" sideOffset={6} collisionPadding={12} aria-label="API Key 每日费用"
+                className="z-50 max-h-[var(--radix-popover-content-available-height)] w-[min(30rem,calc(100vw-1.5rem))] space-y-3 overflow-auto rounded-lg border bg-popover p-4 text-popover-foreground shadow-lg">
+                <NativeSelect aria-label="选择费用明细的 Key" value={activeFeeKey} onChange={e => { setFeeKey(e.target.value); setKeyPage(1); }}>
+                  <option value="">全部 API Key</option>
+                  {Array.from(keyChoices, ([id, name]) => <option key={id} value={id}>{name} #{id}</option>)}
+                </NativeSelect>
+                <p className="text-xs text-muted-foreground">所选时段内全部模型的净消费，退款计入到账当天。</p>
+          {daily.loading ? <Skeleton className="h-24 w-full" /> : daily.error ? (
+            <Button variant="outline" onClick={daily.reload}>费用加载失败，点击重试</Button>
+          ) : feeRows.length === 0 ? <p>所选时段暂无 Key 费用记录</p> : (
+            <Table><TableHeader><TableRow>
+              <TableHead>日期</TableHead><TableHead>API Key</TableHead><TableHead className="text-right">净消费（元）</TableHead>
+            </TableRow></TableHeader><TableBody>
+              {feeRows.slice((dailyPage-1)*pageSize,dailyPage*pageSize).map(row => (
+                <TableRow key={row.day + "-" + row.id}>
+                  <TableCell>{row.day}</TableCell>
+                  <TableCell>{row.name || "API Key"} <span className="text-muted-foreground">#{row.id}</span></TableCell>
+                  <TableCell className="text-right tabular-nums">{exactCredits(row.credits, 2)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody></Table>
+          )}
+
+        {!daily.loading && !daily.error && feeRows.length > pageSize &&
+          <TablePagination current={dailyPage} total={feeRows.length} pageSize={pageSize} onChange={setKeyPage} />}
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
           <NativeSelect
             aria-label="筛选模型"
             value={model}
@@ -312,7 +349,7 @@ export function UserStatsPage() {
               setModel(e.target.value);
               setPage(1);
             }}
-            className="w-full sm:ml-auto sm:w-48"
+            className="w-full sm:w-48"
           >
             <option value="">全部模型</option>
             {[
@@ -653,31 +690,6 @@ export function UserStatsPage() {
             className="rounded-none border-x-0 border-b-0"
           />
         ) : null}
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle><h2>API Key 每日费用</h2></CardTitle>
-          <p className="text-sm text-muted-foreground">按北京时间汇总所选时段内全部模型的账单，退款计入到账当天。仅列出有扣费或退款的 Key。</p>
-        </CardHeader>
-        <CardContent>
-          {daily.loading ? <Skeleton className="h-24 w-full" /> : daily.error ? (
-            <Button variant="outline" onClick={daily.reload}>费用加载失败，点击重试</Button>
-          ) : daily.data.items.length === 0 ? <p>所选时段暂无 Key 费用记录</p> : (
-            <Table><TableHeader><TableRow>
-              <TableHead>日期</TableHead><TableHead>API Key</TableHead><TableHead className="text-right">净消费（元）</TableHead>
-            </TableRow></TableHeader><TableBody>
-              {daily.data.items.slice((dailyPage-1)*pageSize,dailyPage*pageSize).map(row => (
-                <TableRow key={row.day + "-" + row.id}>
-                  <TableCell>{row.day}</TableCell>
-                  <TableCell>{row.name || "API Key"} <span className="text-muted-foreground">#{row.id}</span></TableCell>
-                  <TableCell className="text-right tabular-nums">{exactCredits(row.credits, 2)}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody></Table>
-          )}
-        </CardContent>
-        {!daily.loading && !daily.error && daily.data.items.length > pageSize &&
-          <TablePagination current={dailyPage} total={daily.data.items.length} pageSize={pageSize} onChange={setKeyPage} />}
       </Card>
       <p className="text-xs leading-6 text-muted-foreground">
         统计范围：API
