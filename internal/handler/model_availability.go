@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"math"
 	"net/http"
@@ -176,6 +177,9 @@ func GetModelAvailability(c *gin.Context) {
 	c.Data(http.StatusOK, "application/json; charset=utf-8", body)
 }
 
+//go:embed model_availability_query.sql
+var availabilityQuery string
+
 func loadModelAvailability(ctx context.Context, names []string) ([]byte, error) {
 	args := []interface{}{time.Now().Add(-7 * 24 * time.Hour)}
 	placeholders := make([]string, 0, len(names))
@@ -185,25 +189,16 @@ func loadModelAvailability(ctx context.Context, names []string) ([]byte, error) 
 	}
 	// Return one summary per model. The lateral lookup uses the model/time index
 	// and limits recent history independently of the seven-day percentiles.
-	query := `WITH samples AS (
- SELECT model,status,greatest(0,trunc(extract(epoch FROM updated_at-created_at)*1000)::bigint) AS latency,
- CASE WHEN status='ok' AND jsonb_typeof(usage->'performance_ttft_ms')='number' THEN (usage->>'performance_ttft_ms')::float8 END AS ttft,
- CASE WHEN status='ok' AND jsonb_typeof(usage->'performance_tps')='number' THEN (usage->>'performance_tps')::float8 END AS tps
- FROM llm_logs WHERE created_at >= $1 AND model IN (` + strings.Join(placeholders, ",") + `) AND status<>'pending'
- ), totals AS (
- SELECT model,count(*) AS total,count(*) FILTER(WHERE status='ok') AS success,
- coalesce(percentile_disc(0.5) WITHIN GROUP(ORDER BY latency) FILTER(WHERE status='ok'),0) AS latency,
- percentile_cont(0.5) WITHIN GROUP(ORDER BY ttft) FILTER(WHERE ttft>=0) AS ttft,
- percentile_cont(0.5) WITHIN GROUP(ORDER BY tps) FILTER(WHERE tps>0) AS tps,
- count(*) FILTER(WHERE ttft>=0) AS nt,count(*) FILTER(WHERE tps>0) AS ns
- FROM samples GROUP BY model
- )
- SELECT t.*,r.recent FROM totals t CROSS JOIN LATERAL (
- SELECT json_agg(json_build_object('status',status,'latency_ms',greatest(0,trunc(extract(epoch FROM updated_at-created_at)*1000)::bigint),
- 'created_at',created_at AT TIME ZONE 'UTC') ORDER BY created_at,id) AS recent FROM (
- SELECT id,status,created_at,updated_at FROM llm_logs WHERE model=t.model AND created_at >= $1 AND status<>'pending'
- ORDER BY created_at DESC,id DESC LIMIT 60) latest
- ) r ORDER BY t.model`
+	query := strings.Replace(availabilityQuery, "/*models*/", strings.Join(placeholders, ","), 1)
+	// A snapshot is published atomically, including when no models had traffic.
+	// Fall back to raw logs on installations without the refresh job or on expiry.
+	var fresh bool
+	if err := db.Engine.DB().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM model_health_snapshot WHERE computed_at >= now()-interval '3 minutes')`).Scan(&fresh); err == nil && fresh {
+		query = `SELECT model,total,success,latency,ttft,tps,nt,ns,recent FROM model_health_snapshot
+ WHERE computed_at >= $1 AND model IN (` + strings.Join(placeholders, ",") + `) ORDER BY model`
+		args[0] = time.Now().Add(-3 * time.Minute)
+	}
+
 	rows, err := db.Engine.DB().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
