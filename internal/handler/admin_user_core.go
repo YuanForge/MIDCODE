@@ -79,6 +79,11 @@ func ListUsers(c *gin.Context) {
 		args = append(args, "%"+email+"%")
 		argIdx++
 	}
+	if username := strings.TrimSpace(c.Query("username")); username != "" {
+		whereClauses = append(whereClauses, "strpos(lower(u.username),lower($"+strconv.Itoa(argIdx)+"::text))>0")
+		args = append(args, username)
+		argIdx++
+	}
 	if uid := c.Query("uid"); uid != "" {
 		whereClauses = append(whereClauses, "u.id = $"+strconv.Itoa(argIdx))
 		args = append(args, uid)
@@ -135,17 +140,28 @@ func ListUsers(c *gin.Context) {
 	offsetArg := argIdx + 1
 	args = append(args, size, (page-1)*size)
 
-	sql := `
-SELECT
-  u.id, u.username, u.email, u.role, u."group", u.vip_recharge_baseline, ` + balanceExpr + ` AS balance, u.is_active, u.frozen_reason, u.rebate_ratio, u.created_at,
-  COALESCE((SELECT COUNT(*) FROM users WHERE inviter_id = u.id), 0) AS invite_count,
-  COALESCE((SELECT SUM(CASE WHEN type IN ('charge','hold','settle') THEN credits WHEN type = 'refund' THEN -credits ELSE 0 END) FROM billing_transactions WHERE user_id = u.id), 0) AS total_spent
-FROM users u
-` + where + `
-ORDER BY u.id DESC
-LIMIT $` + strconv.Itoa(limitArg) + ` OFFSET $` + strconv.Itoa(offsetArg)
-
-	rows, err := db.Engine.SQL(sql, args...).QueryString()
+	pageSQL := `WITH page AS MATERIALIZED (
+ SELECT u.*, ` + balanceExpr + ` AS effective_balance FROM users u ` + where +
+		" ORDER BY u.id DESC LIMIT $" + strconv.Itoa(limitArg) + " OFFSET $" + strconv.Itoa(offsetArg) + `
+ ), invites AS (SELECT inviter_id,count(*) AS n FROM users WHERE inviter_id IN (SELECT id FROM page) GROUP BY inviter_id),
+ spend AS (`
+	const rawSpend = `SELECT user_id,sum(CASE WHEN type='refund' THEN -credits ELSE credits END) AS n FROM billing_transactions
+ WHERE user_id IN (SELECT id FROM page) AND type IN ('charge','hold','settle','refund') GROUP BY user_id`
+	const rollupSpend = `SELECT user_id,sum(amount) AS n FROM (
+ SELECT user_id,credits AS amount FROM key_spend_base WHERE user_id IN (SELECT id FROM page)
+ UNION ALL SELECT user_id,credits FROM key_spend_changes WHERE user_id IN (SELECT id FROM page)
+ UNION ALL SELECT user_id,CASE WHEN type='refund' THEN -credits ELSE credits END FROM billing_transactions
+ WHERE user_id IN (SELECT id FROM page) AND (api_key_id IS NULL OR api_key_id<=0) AND type IN ('charge','hold','settle','refund')
+ ) amounts GROUP BY user_id`
+	suffix := `) SELECT u.id,u.username,u.email,u.role,u."group",u.vip_recharge_baseline,u.effective_balance AS balance,u.is_active,
+ u.frozen_reason,u.rebate_ratio,u.created_at,coalesce(i.n,0) AS invite_count,coalesce(s.n,0) AS total_spent
+ FROM page u LEFT JOIN invites i ON u.id=i.inviter_id LEFT JOIN spend s ON u.id=s.user_id ORDER BY u.id DESC`
+	spendSQL := rawSpend
+	var ready bool
+	if _, err := db.Engine.Context(c.Request.Context()).SQL("SELECT EXISTS(SELECT 1 FROM key_spend_ready)").Get(&ready); err == nil && ready {
+		spendSQL = rollupSpend
+	}
+	rows, err := db.Engine.Context(c.Request.Context()).SQL(pageSQL+spendSQL+suffix, args...).QueryString()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

@@ -3,6 +3,7 @@ import type { AdminUser, AdminVIPGroup } from '@/lib/api/admin'
 export const PAGE_SIZE = 20
 
 export type UserFilterState = {
+  username: string
   email: string
   uid: string
   status: string
@@ -11,7 +12,7 @@ export type UserFilterState = {
   balance_max: string
 }
 
-export const emptyFilters: UserFilterState = { email: '', uid: '', status: '', group: '', balance_min: '', balance_max: '' }
+export const emptyFilters: UserFilterState = { username: '', email: '', uid: '', status: '', group: '', balance_min: '', balance_max: '' }
 
 export type VipChoice = AdminVIPGroup & { code: string }
 

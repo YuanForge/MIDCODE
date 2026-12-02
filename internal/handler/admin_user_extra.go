@@ -187,7 +187,14 @@ func GetUserReferrals(c *gin.Context) {
 	if invitees == nil {
 		invitees = []referralUser{}
 	}
-	inviteeCount, _ := db.Engine.Where("inviter_id = ?", id).Count(new(model.User))
+	inviteeCount := int64(len(invitees))
+	if len(invitees) == 500 {
+		inviteeCount, err = db.Engine.Where("inviter_id = ?", id).Count(new(model.User))
+		if err != nil {
+			c.JSON(500, gin.H{"error": "查询邀请人数失败"})
+			return
+		}
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"inviter":       inviter,
@@ -231,7 +238,7 @@ func AdminListAPIKeys(c *gin.Context) {
 		UserEmail    string `json:"user_email" xorm:"user_email"`
 	}
 	var keys []keyRow
-	countSess := engine.Table("api_keys").Join("LEFT", "users", "users.id = api_keys.user_id")
+	countSess := engine.Table("api_keys")
 	if userID != "" {
 		countSess = countSess.Where("api_keys.user_id=?", userID)
 	}

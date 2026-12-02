@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { UserFilterState } from '@/pages/admin/users/userFormat'
 
-type TextKey = 'email' | 'uid' | 'group'
+type TextKey = 'username' | 'email' | 'uid' | 'group'
 
 /** One row of compact controls: email, uid, status, group and a balance range. Nothing is requested until the person presses search. */
 export function UserFilters({
@@ -40,6 +40,7 @@ export function UserFilters({
       filters={
         <>
           {text('email', '邮箱', 'w-52', '邮箱（模糊匹配）')}
+          {text('username', '用户名', 'w-40', '用户名（模糊匹配）')}
           {text('uid', 'UID', 'w-32', 'UID（精确）')}
           <Select value={value.status || '_all'} onValueChange={(next) => onField('status', next === '_all' ? '' : next)}>
             <SelectTrigger aria-label='状态' className='h-8 w-28'>
