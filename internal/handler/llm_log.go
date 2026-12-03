@@ -284,7 +284,18 @@ func AdminListLLMLogs(c *gin.Context) {
 
 	countSess := applyFilters()
 	defer countSess.Close()
-	total, err := countSess.Count(new(model.LLMLog))
+	var total int64
+	var err error
+	var counted bool
+	if f == (filterSet{}) {
+		counted, err = db.Engine.Context(c.Request.Context()).SQL(`SELECT
+            (SELECT coalesce(sum(n),0) FROM llm_user_count_base)+
+            (SELECT coalesce(sum(n),0) FROM llm_user_count_delta)
+            FROM llm_user_count_ready WHERE singleton`).Get(&total)
+	}
+	if !counted || err != nil {
+		total, err = countSess.Count(new(model.LLMLog))
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败，请稍后重试"})
 		return

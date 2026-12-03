@@ -25,7 +25,30 @@ func GetAdminStats(c *gin.Context) {
 	todayStart, todayEnd := shanghaiDayRange(time.Now())
 	// revenue = charge(图片/视频/音频一次性扣费) + settle(LLM实际结算) - refund(退款)
 	// cost    = 对应类型的上游成本（refund 抄销对应的预写成本）
-	db.Engine.SQL(`SELECT
+	var ready bool
+	_, _ = db.Engine.Context(c.Request.Context()).SQL("SELECT EXISTS(SELECT 1 FROM admin_billing_ready)").Get(&ready)
+	if ready {
+		var rows []struct {
+			Today                bool
+			Revenue, Cost, Count int64
+		}
+		err := db.Engine.Context(c.Request.Context()).SQL(`SELECT day=?::date AS today,
+        sum(revenue) AS revenue,sum(cost) AS cost,sum(n) AS count FROM admin_billing_daily
+        WHERE kind IN ('charge','settle','hold','refund') GROUP BY 1`, todayStart.Format("2006-01-02")).Find(&rows)
+		if err != nil {
+			c.JSON(500, gin.H{"error": "查询统计失败"})
+			return
+		}
+		for _, r := range rows {
+			totalRow.Revenue += r.Revenue
+			totalRow.Cost += r.Cost
+			totalRow.Count += r.Count
+			if r.Today {
+				todayRow = sumRow{Revenue: r.Revenue, Cost: r.Cost, Count: r.Count}
+			}
+		}
+	} else {
+		db.Engine.SQL(`SELECT
 		COALESCE(SUM(CASE
 			WHEN type IN ('charge','settle','hold') THEN credits
 			WHEN type = 'refund' THEN -credits
@@ -38,7 +61,7 @@ func GetAdminStats(c *gin.Context) {
 	FROM billing_transactions
 	WHERE type IN ('charge','settle','hold','refund') AND created_at >= ? AND created_at < ?`, todayStart, todayEnd).Get(&todayRow)
 
-	db.Engine.SQL(`SELECT
+		db.Engine.SQL(`SELECT
 		COALESCE(SUM(CASE
 			WHEN type IN ('charge','settle','hold') THEN credits
 			WHEN type = 'refund' THEN -credits
@@ -50,6 +73,7 @@ func GetAdminStats(c *gin.Context) {
 		COUNT(*) AS count
 	FROM billing_transactions
 	WHERE type IN ('charge','settle','hold','refund')`).Get(&totalRow)
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"channels":        totalChannels,

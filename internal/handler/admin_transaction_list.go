@@ -44,7 +44,7 @@ func ListAllTransactions(c *gin.Context) {
 	if apiKeyID := c.Query("api_key_id"); apiKeyID != "" {
 		query = query.And("api_key_id = ?", apiKeyID)
 	}
-	total, err := query.Limit(size, (page-1)*size).FindAndCount(&txs)
+	err = query.Limit(size, (page-1)*size).Find(&txs)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -94,6 +94,17 @@ func ListAllTransactions(c *gin.Context) {
 			ELSE 0 END), 0) AS profit,
 		COUNT(*) AS count
 	FROM billing_transactions ` + where
+	if startAt.IsZero() && endAt.IsZero() && c.Query("user_id") == "" && c.Query("api_key_id") == "" {
+		var ready bool
+		_, _ = db.Engine.Context(c.Request.Context()).SQL("SELECT EXISTS(SELECT 1 FROM admin_billing_ready)").Get(&ready)
+		if ready {
+			sql = `SELECT coalesce(sum(revenue),0) AS revenue,coalesce(sum(cost),0) AS cost,
+                coalesce(sum(revenue-cost),0) AS profit,coalesce(sum(n),0) AS count FROM admin_billing_daily`
+			if c.Query("type") != "" {
+				sql += " WHERE kind=?"
+			}
+		}
+	}
 	if _, err := db.Engine.SQL(sql, args...).Get(&summary); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -144,7 +155,7 @@ func ListAllTransactions(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"transactions": views,
-		"total":        total,
+		"total":        summary.Count,
 		"summary": gin.H{
 			"revenue":           creditsToCNY(summary.Revenue),
 			"cost":              creditsToCNY(summary.Cost),
