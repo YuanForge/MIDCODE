@@ -114,7 +114,7 @@ func GetAdminStatsTrend(c *gin.Context) {
 	todayStart, todayEnd := shanghaiDayRange(time.Now())
 	trendStart := todayStart.AddDate(0, 0, -(days - 1))
 	// created_at stores local wall time (timestamp without time zone), as in user statistics.
-	db.Engine.SQL(`
+	query := `
 SELECT
   to_char(created_at, 'YYYY-MM-DD') AS day,
   COALESCE(SUM(CASE WHEN type IN ('charge','settle','hold') THEN credits WHEN type='refund' THEN -credits ELSE 0 END),0) AS revenue,
@@ -125,7 +125,21 @@ WHERE type IN ('charge','settle','hold','refund')
   AND created_at >= ? AND created_at < ?
 GROUP BY day
 ORDER BY day ASC
-`, trendStart, todayEnd).Find(&rows)
+`
+	ctx := c.Request.Context()
+	var ready bool
+	_, _ = db.Engine.Context(ctx).SQL("SELECT EXISTS(SELECT 1 FROM admin_billing_ready)").Get(&ready)
+	if ready {
+		query = `SELECT to_char(day,'YYYY-MM-DD') AS day, sum(revenue) AS revenue,
+                       sum(cost) AS cost, sum(n) AS calls
+                FROM admin_billing_daily
+                WHERE kind IN ('charge','settle','hold','refund') AND day >= ?::date AND day < ?::date
+                GROUP BY admin_billing_daily.day ORDER BY admin_billing_daily.day`
+	}
+	if err := db.Engine.Context(ctx).SQL(query, trendStart.Format("2006-01-02"), todayEnd.Format("2006-01-02")).Find(&rows); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询趋势失败"})
+		return
+	}
 
 	type point struct {
 		Label string  `json:"label"`
