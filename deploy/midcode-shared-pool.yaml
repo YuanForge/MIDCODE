@@ -1,0 +1,5 @@
+# Connection budget for the twelve API and worker processes sharing this config.
+db:
+  max_open_conns: 6
+  max_idle_conns: 1
+  conn_max_idle_sec: 60
