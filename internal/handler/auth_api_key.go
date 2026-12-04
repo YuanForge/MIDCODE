@@ -36,7 +36,7 @@ func (h *AuthHandler) ListAPIKeys(c *gin.Context) {
 	userID := c.MustGet("user_id").(int64)
 	if c.Query("view") == "dashboard" {
 		type summary struct {
-			ID                int64  `json:"id"`
+			ID                int64  `xorm:"'id'" json:"id"`
 			Name              string `json:"name"`
 			IsActive          bool   `json:"is_active"`
 			KeyPrefix         string `json:"key_prefix"`
@@ -56,7 +56,7 @@ func (h *AuthHandler) ListAPIKeys(c *gin.Context) {
 	}
 	if c.Query("view") == "options" {
 		var options []struct {
-			ID   int64  `json:"id"`
+			ID   int64  `xorm:"'id'" json:"id"`
 			Name string `json:"name"`
 		}
 		err := db.Engine.Context(c.Request.Context()).Table("api_keys").Where("user_id=?", userID).Cols("id", "name").Desc("id").Find(&options)
