@@ -45,4 +45,14 @@ SET headers = coalesce(headers, '{}'::jsonb) || '{"Authorization":"Bearer {{pool
 WHERE model = 'minimax-h3-hq' AND key_pool_id = 141
   AND base_url = 'https://tumeiapi.com/v1/videos'
   AND headers->>'Authorization' IS DISTINCT FROM 'Bearer {{pool_key}}';
+INSERT INTO model_groups(code,name,model_provider_id,model_provider,is_active,created_at,updated_at)
+SELECT 'minimax-video','MiniMax 视频',p.id,p.name,false,now(),now()
+FROM model_providers p WHERE p.code='minimax'
+ON CONFLICT (code) DO NOTHING;
+
+INSERT INTO model_group_models(group_id,routing_model,channel_id,created_at,updated_at)
+SELECT g.id,c.model,c.id,now(),now() FROM model_groups g
+JOIN channels c ON c.model_provider_id=g.model_provider_id
+WHERE g.code='minimax-video' AND c.model='minimax-h3-hq' AND c.key_pool_id=141
+AND NOT EXISTS (SELECT 1 FROM model_group_models m WHERE m.group_id=g.id AND m.channel_id=c.id);
 COMMIT;
