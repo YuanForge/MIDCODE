@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { createHttpClient, getApiErrorMessage } from '@/lib/api/http'
 
-const statusLabels = { pending: '待审核', approved: '已通过', rejected: '已驳回' }
+const statusLabels = { pending: '待审核', approved: '已通过', rejected: '已驳回', delisted: '已下架' }
 type Skill = { id: number; url: string; status: keyof typeof statusLabels }
 const user = createHttpClient('user')
 const reviewer = createHttpClient('admin')
@@ -34,7 +34,7 @@ function SkillList({ scope, revision, busy, review }: {
   if (!list) return <p>加载中…</p>
   if (list.error) return <p role="alert">{list.error} <Button variant="outline" onClick={() => setRetry(value => value + 1)}>重试</Button></p>
   if (!list.data?.length) return <p className="surface-dense p-6 text-sm text-muted-foreground">
-    {{ market: '暂无已上架的 Skill', mine: '你还没有提交 Skill', review: '暂无待审核的 Skill' }[scope]}
+    {{ market: '暂无已上架的 Skill', mine: '你还没有提交 Skill', review: '暂无待审核或已上架的 Skill' }[scope]}
   </p>
 
   return <ul className={scope === 'market' ? 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-3' : 'grid gap-2'}>
@@ -54,8 +54,9 @@ function SkillList({ scope, revision, busy, review }: {
           </span>
           <ArrowUpRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         </a>
-        {scope === 'mine' && <span className="text-sm">{statusLabels[skill.status]}</span>}
-        {review && <><Button disabled={busy} onClick={() => review(skill, 'approved')}>通过</Button>
+        {scope !== 'market' && <span className="text-sm">{statusLabels[skill.status]}</span>}
+        {review && skill.status === 'approved' && <Button disabled={busy} variant="outline" onClick={() => { if (window.confirm('确认下架这个 Skill？')) review(skill, 'delisted') }}>下架</Button>}
+        {review && skill.status === 'pending' && <><Button disabled={busy} onClick={() => review(skill, 'approved')}>通过</Button>
           <Button disabled={busy} variant="outline" onClick={() => review(skill, 'rejected')}>驳回</Button></>}
       </li>
     })}
@@ -131,7 +132,7 @@ export default function SkillsPage({ admin = false }: { admin?: boolean }) {
       </Dialog></div>}
     </header>
     {!uploadOpen && message && <p role="status">{message}</p>}
-    {admin && <h2 className="font-semibold">待审核</h2>}
+    {admin && <h2 className="font-semibold">待审核和已上架</h2>}
     <SkillList scope={admin ? 'review' : 'market'} revision={revision} busy={busy} review={admin ? save : undefined} />
   </main>
 }

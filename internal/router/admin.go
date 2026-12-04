@@ -12,6 +12,7 @@ func registerAdminRoutes(authed *gin.RouterGroup, deps Dependencies) {
 	admin.Use(middleware.Admin())
 	{
 		admin.GET("/market", handler.MarketList("review"))
+		admin.POST("/market/delist", handler.MarketChange("delist"))
 		admin.POST("/market/review", handler.MarketChange("review"))
 		admin.POST("/market/rule-refund", handler.MarketChange("rule-refund"))
 		admin.POST("/market/rule-pay", handler.MarketChange("rule-pay"))

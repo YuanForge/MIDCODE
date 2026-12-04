@@ -24,7 +24,7 @@ func MarketList(scope string) gin.HandlerFunc {
 			uid := c.GetInt64("user_id")
 			q.Where("user_id = ? OR contractor = ?", uid, uid)
 		case "review":
-			q.Where("status IN ('pending','disputed')")
+			q.Where("status IN ('pending','disputed','approved')")
 		default:
 			q.Where("status = 'approved'")
 		}
@@ -99,10 +99,6 @@ func MarketChange(action string) gin.HandlerFunc {
 				}
 				delta = -in.Budget
 				if row.Status == "approved" || row.Status == "pending" {
-					if in.Budget != row.Budget {
-						c.JSON(409, gin.H{"error": "项目冻结期间不能调整预算"})
-						return
-					}
 					delta += row.Budget
 				}
 			}
@@ -194,6 +190,13 @@ func MarketChange(action string) gin.HandlerFunc {
 				}
 			}
 			row.Status = "completed"
+		case "delist":
+			if row.Status != "approved" || row.Contractor != 0 {
+				c.Status(409)
+				return
+			}
+			delta = row.Budget
+			row.Status = "delisted"
 		case "cancel":
 			if row.UserID != uid || row.Kind != "project" || (row.Status != "approved" && row.Status != "pending") {
 				c.Status(409)
@@ -240,11 +243,12 @@ func marketBudget(sess *xorm.Session, row *model.MarketListing, delta int64) err
 	if !found || (delta < 0 && (!user.IsActive || user.Balance < -delta)) {
 		return errors.New("项目可用通用积分不足")
 	}
-	rewardDelta := row.HeldReward
+	rewardDelta := min(row.HeldReward, delta)
 	if delta < 0 {
 		rewardDelta = -min(-delta, max(user.RewardBalance, 0))
 	}
-	if _, err = sess.ID(row.ID).Cols("held_reward").Update(&model.MarketListing{HeldReward: max(-rewardDelta, 0)}); err != nil {
+	row.HeldReward -= rewardDelta
+	if _, err = sess.ID(row.ID).Cols("held_reward").Update(row); err != nil {
 		return err
 	}
 	result, err := sess.Exec("UPDATE users SET balance=balance+?,reward_balance=reward_balance+? WHERE id=?", delta, rewardDelta, row.UserID)

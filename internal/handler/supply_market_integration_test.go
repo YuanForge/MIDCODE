@@ -51,6 +51,17 @@ func TestMarketEscrowPostgres(t *testing.T) {
 	request(owner.ID, "save", project, 409)
 	project.Budget = 8000
 	project = request(owner.ID, "save", project, 200)
+	project.Status = "approved"
+	project = request(1, "review", project, 200)
+	project.Budget = 9500
+	request(owner.ID, "save", project, 409)
+	project.Budget = 2000
+	project = request(owner.ID, "save", project, 200)
+	if project.Status != "pending" {
+		t.Fatalf("unexpected revised project: %+v", project)
+	}
+	project.Budget = 8000
+	project = request(owner.ID, "save", project, 200)
 	project.Status = "rejected"
 	project.Reason = "revise"
 	project = request(1, "review", project, 200)
@@ -61,6 +72,11 @@ func TestMarketEscrowPostgres(t *testing.T) {
 	project = request(owner.ID, "save", project, 200)
 	project.Status = "approved"
 	project = request(1, "review", project, 200)
+	removed := request(owner.ID, "save", model.MarketListing{Kind: "project", Title: "remove", Body: "scope", Budget: 1000}, 200)
+	removed.Status = "approved"
+	removed = request(1, "review", removed, 200)
+	removed = request(1, "delist", removed, 200)
+	request(1, "delist", removed, 409)
 	talent := request(worker.ID, "save", model.MarketListing{Kind: "talent", Title: "artist", Body: "work"}, 200)
 	talent.Status = "approved"
 	request(1, "review", talent, 200)
@@ -70,7 +86,7 @@ func TestMarketEscrowPostgres(t *testing.T) {
 		p := model.MarketListing{Kind: "project", Title: "case", Body: "scope", Budget: 500}
 		p = request(owner.ID, "save", p, 200)
 		altered := p
-		altered.Budget--
+		altered.Revision--
 		request(owner.ID, "save", altered, 409)
 		p.Status = "approved"
 		p = request(1, "review", p, 200)

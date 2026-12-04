@@ -42,7 +42,7 @@ func SkillsList(scope string) gin.HandlerFunc {
 		case "mine":
 			query.Where("user_id = ?", c.GetInt64("user_id"))
 		case "review":
-			query.Where("status = ?", "pending")
+			query.Where("status IN ('pending','approved')")
 		}
 		if err := query.Find(&rows); err != nil {
 			c.JSON(500, gin.H{"error": "读取列表失败"})
@@ -57,11 +57,15 @@ func ReviewSkill(c *gin.Context) {
 	var body struct {
 		Status string `json:"status"`
 	}
-	if err != nil || c.ShouldBindJSON(&body) != nil || (body.Status != "approved" && body.Status != "rejected") {
+	if err != nil || c.ShouldBindJSON(&body) != nil || (body.Status != "approved" && body.Status != "rejected" && body.Status != "delisted") {
 		c.JSON(400, gin.H{"error": "审核参数无效"})
 		return
 	}
-	n, err := db.Engine.ID(id).Where("status = ?", "pending").Cols("status").Update(&model.MarketSkill{Status: body.Status})
+	expected := "pending"
+	if body.Status == "delisted" {
+		expected = "approved"
+	}
+	n, err := db.Engine.ID(id).Where("status = ?", expected).Cols("status").Update(&model.MarketSkill{Status: body.Status})
 	if err != nil {
 		c.JSON(500, gin.H{"error": "审核失败"})
 		return
