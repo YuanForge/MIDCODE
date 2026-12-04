@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/gin-gonic/gin"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -334,6 +335,23 @@ func buildPriceDisplay(billingType string, cfg model.JSON) string {
 		}
 	case "video":
 		perSec := toF("price_per_second") / 1000000
+		if tiers, ok := cfg["resolution_tiers"].([]interface{}); ok && perSec > 0 {
+			var lines []string
+			for _, entry := range tiers {
+				tier, _ := entry.(map[string]interface{})
+				label, _ := tier["resolution"].(string)
+				multiplier := configNumber(tier, "multiplier")
+				if label == "" || multiplier <= 0 {
+					lines = nil
+					break
+				}
+				price := strings.TrimRight(strings.TrimRight(strconv.FormatFloat(perSec*multiplier, 'f', 6, 64), "0"), ".")
+				lines = append(lines, fmt.Sprintf("%s  ¥%s / 秒", label, price))
+			}
+			if len(lines) > 0 {
+				return strings.Join(lines, "\n")
+			}
+		}
 		if perSec > 0 {
 			return fmt.Sprintf("¥%.4f / 秒", perSec)
 		}
