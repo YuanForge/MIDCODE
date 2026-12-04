@@ -39,4 +39,10 @@ function mapRequest(i) {
  false,now(),now() FROM model_providers p WHERE p.code='minimax'
  AND EXISTS(SELECT 1 FROM key_pools WHERE id=141 AND is_active)
  AND NOT EXISTS(SELECT 1 FROM channels WHERE model='minimax-h3-hq' AND key_pool_id=141);
+UPDATE channels
+SET headers = coalesce(headers, '{}'::jsonb) || '{"Authorization":"Bearer {{pool_key}}"}'::jsonb,
+    updated_at = now()
+WHERE model = 'minimax-h3-hq' AND key_pool_id = 141
+  AND base_url = 'https://tumeiapi.com/v1/videos'
+  AND headers->>'Authorization' IS DISTINCT FROM 'Bearer {{pool_key}}';
 COMMIT;
