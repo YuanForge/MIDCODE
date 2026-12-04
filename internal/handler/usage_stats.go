@@ -187,8 +187,7 @@ func GetUserUsageStats(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的 API Key 编号"})
 			return
 		}
-		// Account rollups have no key dimension. Apply the key before aggregating logs.
-		query = strings.Replace(usageStatsQuery, "WHERE ll.user_id = $1", "WHERE ll.user_id = $1 AND ll.api_key_id = $6", 1)
+		query = keyUsageReportSQL
 	}
 	args := []any{c.MustGet("user_id").(int64), wall(scanStart), wall(end), wall(start), bucket}
 	if keyID > 0 {

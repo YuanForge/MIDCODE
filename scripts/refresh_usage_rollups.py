@@ -39,6 +39,27 @@ raw = re.sub(r"\$(\d+)", lambda m: "%(p"+m[1]+")s", raw)
 columns = "requests,success,failed,credits,input,cache_read,cache_write,output"
 sums = ",".join("sum("+col+")" for col in columns.split(","))
 
+# Rank within each key exactly as the filtered endpoint does. A correlation
+# shared by different keys can have a different winner in the account report.
+key_raw = raw.replace("SELECT ll.id,", "SELECT ll.api_key_id, ll.id,").replace(
+    "PARTITION BY NULLIF", "PARTITION BY ll.api_key_id, NULLIF").replace(
+    "WHERE ll.user_id =", "WHERE ll.api_key_id > 0 AND ll.user_id =").replace(
+    "model, COUNT(*) AS requests", "model, api_key_id, COUNT(*) AS requests").replace(
+    "GROUP BY period, bucket, model", "GROUP BY period, bucket, model, api_key_id")
+
+def write_key_metrics(params):
+    q.execute("CREATE TEMP TABLE key_hours ON COMMIT DROP AS SELECT b AT TIME ZONE 'Asia/Shanghai' AS bucket,"
+              "coalesce(m,'') AS model, api_key_id,"+ ",".join("sum("+col+") AS "+col for col in columns.split(","))+" FROM ("+key_raw+") "
+              "agg(period,b,m,api_key_id,"+columns+") GROUP BY b,coalesce(m,''),api_key_id", params)
+    for table, bucket in (("usage_hourly", "bucket"), ("usage_daily", "date_trunc('day',bucket)")):
+        q.execute("WITH totals AS (SELECT "+bucket+" AS bucket,model,api_key_id,"+
+                  ",".join("sum("+col+") AS "+col for col in columns.split(","))+
+                  " FROM key_hours GROUP BY 1,2,3), packed AS "
+                  "(SELECT bucket,model,jsonb_object_agg(api_key_id,to_jsonb(t)-'bucket'-'model'-'api_key_id') AS metrics "
+                  "FROM totals t GROUP BY bucket,model) UPDATE "+table+
+                  " u SET key_metrics=p.metrics FROM packed p WHERE u.user_id=%(p1)s AND "
+                  "u.bucket=p.bucket AND u.model=p.model",params)
+
 def consume_changes():
     q.execute("""WITH changed AS (
         DELETE FROM usage_rollup_changes WHERE id IN
@@ -83,7 +104,8 @@ def rebuild(uid, start, end):
         q.execute("INSERT INTO usage_daily SELECT user_id,date_trunc('day',bucket),model,"
                   +sums+" FROM usage_hourly WHERE user_id=%s AND bucket>=%s AND bucket<%s "
                   "GROUP BY user_id,date_trunc('day',bucket),model",(uid,start,end))
-    q.execute("""UPDATE usage_rollup_state SET dirty=false,covered_until=%s,unsafe=%s
+        write_key_metrics(params)
+    q.execute("""UPDATE usage_rollup_state SET keys_ready=true,dirty=false,covered_until=%s,unsafe=%s
                  WHERE user_id=%s AND day=%s""",(end,unsafe,uid,start))
 
 for i in range(args.limit):
@@ -92,7 +114,7 @@ for i in range(args.limit):
     q.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
     q.execute("""SELECT user_id,day,least(day+interval '1 day',date_trunc('hour',localtimestamp))
                  FROM usage_rollup_state WHERE day < date_trunc('hour',localtimestamp)
-                 AND (dirty OR covered_until < least(day+interval '1 day',date_trunc('hour',localtimestamp)))
+                 AND (NOT keys_ready OR dirty OR covered_until < least(day+interval '1 day',date_trunc('hour',localtimestamp)))
                  ORDER BY day DESC,user_id LIMIT 1""")
     row = q.fetchone()
     if not row:

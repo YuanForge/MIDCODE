@@ -12,6 +12,11 @@ CREATE TABLE IF NOT EXISTS usage_rollup_state (
     unsafe boolean NOT NULL DEFAULT false, dirty boolean NOT NULL DEFAULT true, PRIMARY KEY (user_id, day)
 );
 
+-- Keep the existing account rows readable during rolling upgrades.
+ALTER TABLE usage_hourly ADD COLUMN IF NOT EXISTS key_metrics jsonb;
+ALTER TABLE usage_daily ADD COLUMN IF NOT EXISTS key_metrics jsonb;
+ALTER TABLE usage_rollup_state ADD COLUMN IF NOT EXISTS keys_ready boolean NOT NULL DEFAULT false;
+
 -- Append-only until consumed. Source transactions never wait for a backfill.
 CREATE TABLE IF NOT EXISTS usage_rollup_changes (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -31,7 +36,7 @@ BEGIN
     END IF;
     RETURN NULL;
 END $$;
-CREATE OR REPLACE TRIGGER usage_log_changed AFTER INSERT OR DELETE OR UPDATE OF user_id,model,channel_id,corr_id,status,created_at,usage ON llm_logs
+CREATE OR REPLACE TRIGGER usage_log_changed AFTER INSERT OR DELETE OR UPDATE OF user_id,api_key_id,model,channel_id,corr_id,status,created_at,usage ON llm_logs
 FOR EACH ROW EXECUTE FUNCTION usage_capture_change();
 CREATE OR REPLACE TRIGGER usage_ledger_changed AFTER INSERT OR DELETE OR UPDATE OF user_id,corr_id,type,credits ON billing_transactions
 FOR EACH ROW EXECUTE FUNCTION usage_capture_change();
