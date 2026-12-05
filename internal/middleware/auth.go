@@ -17,6 +17,10 @@ import (
 // applyAPIKeyAuth 将已验证的 API Key 写入 gin 上下文，并检查账户冻结状态。
 // 返回 false 表示已向客户端写入错误响应，调用方应立即 return。
 func applyAPIKeyAuth(c *gin.Context, apiKey *model.APIKey) bool {
+	if (apiKey.CreditLimit > 0 || apiKey.ExpiresAt != nil) && strings.HasPrefix(c.FullPath(), "/user/") {
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "账户管理需要登录"})
+		return false
+	}
 	user := &model.User{}
 	if found, _ := db.Engine.ID(apiKey.UserID).Cols("group", "is_active").Get(user); found {
 		if !user.IsActive {
@@ -142,9 +146,13 @@ func Auth(cfg *config.ServerConfig) gin.HandlerFunc {
 			if selectedKeyIDRaw != "" {
 				if selectedKeyID, parseErr := strconv.ParseInt(selectedKeyIDRaw, 10, 64); parseErr == nil && selectedKeyID > 0 {
 					var selectedKey model.APIKey
-					if found, _ := db.Engine.Where("id = ? AND user_id = ? AND is_active = true", selectedKeyID, userID).
-						Cols("id", "key_type").
+					if found, _ := db.Engine.Where("id = ? AND user_id = ? AND is_active = true AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)", selectedKeyID, userID).
+						Cols("id", "key_type", "credit_limit", "user_id").
 						Get(&selectedKey); found {
+						if err := service.CheckKeySpendAvailable(c.Request.Context(), &selectedKey); err != nil {
+							c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "密钥额度不可用"})
+							return
+						}
 						keyType := selectedKey.KeyType
 						c.Set("api_key_id", selectedKey.ID)
 						c.Set("key_type", effectiveAPIKeyType(keyType))

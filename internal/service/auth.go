@@ -407,12 +407,19 @@ func LookupAPIKey(ctx context.Context, rawKey string) (*model.APIKey, error) {
 	if !found {
 		return nil, fmt.Errorf("API Key 无效或已过期")
 	}
+	if err := CheckKeySpendAvailable(ctx, &key); err != nil {
+		return nil, err
+	}
+	return &key, nil
+}
+
+func CheckKeySpendAvailable(ctx context.Context, key *model.APIKey) error {
 	if key.CreditLimit > 0 {
 		session := db.Engine.Context(ctx)
 		defer session.Close()
 		if err := checkKeySpend(session, key.UserID, key.ID, key.CreditLimit, 1); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return &key, nil
+	return nil
 }
