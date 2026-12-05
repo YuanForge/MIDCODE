@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -394,43 +393,26 @@ func RevokeAPIKey(ctx context.Context, keyID int64) error {
 	return finishAPIKeyMutation(ctx, apiKey.KeyHash, affected, err, deleteAPIKeyCache)
 }
 
-// LookupAPIKey 通过哈希查找活跃的 APIKey（Redis 缓存加速）。
+// LookupAPIKey 通过哈希查找活跃的 APIKey。
 func LookupAPIKey(ctx context.Context, rawKey string) (*model.APIKey, error) {
 	h := sha256.Sum256([]byte(rawKey))
 	keyHash := hex.EncodeToString(h[:])
-	cacheKey := apiKeyCacheKey(keyHash)
-
-	// 先查 Redis 缓存（存储完整 APIKey JSON）
-	cached, err := cache.Client.Get(ctx, cacheKey).Bytes()
-	if err == nil && len(cached) > 0 {
-		var apiKey model.APIKey
-		if jsonErr := json.Unmarshal(cached, &apiKey); jsonErr == nil {
-			now := time.Now()
-			affected, updateErr := db.Engine.Where("key_hash = ? AND is_active = true", keyHash).
-				Cols("last_used_at").Update(&model.APIKey{LastUsedAt: &now})
-			if err := cachedAPIKeyActive(affected, updateErr); err != nil {
-				return nil, err
-			}
-			return &apiKey, nil
-		}
-	}
-
-	apiKey := &model.APIKey{}
-	found, err := db.Engine.Where("key_hash = ? AND is_active = true", keyHash).Get(apiKey)
+	var key model.APIKey
+	found, err := db.Engine.Context(ctx).SQL(`UPDATE api_keys SET last_used_at=CURRENT_TIMESTAMP
+ WHERE key_hash=? AND is_active AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP)
+ RETURNING *`, keyHash).Get(&key)
 	if err != nil {
-		log.Printf("[apikey] db error: %v", err)
-		return nil, fmt.Errorf("内部错误，请稍后重试")
+		return nil, fmt.Errorf("密钥验证失败")
 	}
 	if !found {
-		return nil, fmt.Errorf("API Key 无效")
+		return nil, fmt.Errorf("API Key 无效或已过期")
 	}
-
-	// 缓存完整 APIKey 30 分钟
-	if b, jsonErr := json.Marshal(apiKey); jsonErr == nil {
-		cache.Client.Set(ctx, cacheKey, b, 30*time.Minute)
+	if key.CreditLimit > 0 {
+		session := db.Engine.Context(ctx)
+		defer session.Close()
+		if err := checkKeySpend(session, key.UserID, key.ID, key.CreditLimit, 1); err != nil {
+			return nil, err
+		}
 	}
-	now := time.Now()
-	apiKey.LastUsedAt = &now
-	db.Engine.Where("id = ?", apiKey.ID).Cols("last_used_at").Update(apiKey)
-	return apiKey, nil
+	return &key, nil
 }

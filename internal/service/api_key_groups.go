@@ -7,12 +7,18 @@ import (
 	"encoding/hex"
 	"fmt"
 	"strings"
+	"time"
 
 	"fanapi/internal/db"
 	"fanapi/internal/model"
 
 	"xorm.io/xorm"
 )
+
+type KeyLimits struct {
+	CreditLimit int64      `json:"credit_limit" binding:"min=0"`
+	ExpiresAt   *time.Time `json:"expires_at"`
+}
 
 type APIKeyModelGroupView struct {
 	ID       int64             `json:"id"`
@@ -161,7 +167,7 @@ func ListUserKeyGroups(ctx context.Context, userID int64) (map[int64][]APIKeyMod
 	return result, nil
 }
 
-func ReplaceAPIKeyModelGroups(ctx context.Context, userID, keyID int64, groupIDs []int64) error {
+func ReplaceAPIKeyModelGroups(ctx context.Context, userID, keyID int64, groupIDs []int64, limits ...*KeyLimits) error {
 	if err := validateAPIKeyGroupSelection(groupIDs); err != nil {
 		return err
 	}
@@ -188,6 +194,11 @@ func ReplaceAPIKeyModelGroups(ctx context.Context, userID, keyID int64, groupIDs
 	}
 	if !found {
 		return rollback(fmt.Errorf("api key not found"))
+	}
+	if len(limits) > 0 && limits[0] != nil {
+		if _, err := session.Exec("UPDATE api_keys SET credit_limit=?, expires_at=? WHERE id=? AND user_id=?", limits[0].CreditLimit, limits[0].ExpiresAt, keyID, userID); err != nil {
+			return rollback(err)
+		}
 	}
 	current, err := loadAPIKeyGroupProviderStates(session, keyID)
 	if err != nil {
@@ -290,7 +301,7 @@ func LoadAPIKeyModelGroupBindings(ctx context.Context, keyID int64) ([]model.API
 	return bindings, err
 }
 
-func CreateAPIKeyWithGroups(ctx context.Context, userID int64, name string, groupIDs []int64, secret string) (string, error) {
+func CreateAPIKeyWithGroups(ctx context.Context, userID int64, name string, groupIDs []int64, secret string, limits ...*KeyLimits) (string, error) {
 	if err := validateAPIKeyGroupSelection(groupIDs); err != nil {
 		return "", err
 	}
@@ -333,6 +344,10 @@ func CreateAPIKeyWithGroups(ctx context.Context, userID int64, name string, grou
 		if !state.ProviderActive || !state.GroupActive {
 			return rollback(fmt.Errorf("one or more model groups or providers are inactive"))
 		}
+	}
+	if len(limits) > 0 && limits[0] != nil {
+		apiKey.CreditLimit = limits[0].CreditLimit
+		apiKey.ExpiresAt = limits[0].ExpiresAt
 	}
 	if _, err := session.Insert(apiKey); err != nil {
 		return rollback(err)

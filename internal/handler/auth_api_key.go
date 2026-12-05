@@ -15,15 +15,16 @@ import (
 // POST /user/apikeys  (requires auth)
 func (h *AuthHandler) CreateAPIKey(c *gin.Context) {
 	var req struct {
-		Name     string  `json:"name" binding:"required,max=64"`
-		GroupIDs []int64 `json:"group_ids"`
+		Name     string             `json:"name" binding:"required,max=64"`
+		Limits   *service.KeyLimits `json:"limits"`
+		GroupIDs []int64            `json:"group_ids"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 	userID := c.MustGet("user_id").(int64)
-	rawKey, err := service.CreateAPIKeyWithGroups(c.Request.Context(), userID, req.Name, req.GroupIDs, h.cfg.APIKeySecret)
+	rawKey, err := service.CreateAPIKeyWithGroups(c.Request.Context(), userID, req.Name, req.GroupIDs, h.cfg.APIKeySecret, req.Limits)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -69,7 +70,7 @@ func (h *AuthHandler) ListAPIKeys(c *gin.Context) {
 	}
 	var keys []model.APIKey
 	if err := db.Engine.Where("user_id = ?", userID).
-		Cols("id", "name", "key_hash", "raw_key_enc", "key_type", "is_active", "last_used_at", "created_at").
+		Cols("id", "name", "key_hash", "raw_key_enc", "credit_limit", "expires_at", "key_type", "is_active", "last_used_at", "created_at").
 		Desc("id").
 		Find(&keys); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -82,6 +83,7 @@ func (h *AuthHandler) ListAPIKeys(c *gin.Context) {
 	}
 
 	type apiKeyItem struct {
+		service.KeyLimits
 		ID            int64       `json:"id"`
 		Name          string      `json:"name"`
 		KeyType       string      `json:"key_type"`
@@ -128,6 +130,7 @@ func (h *AuthHandler) ListAPIKeys(c *gin.Context) {
 			groups = []service.APIKeyModelGroupView{}
 		}
 		items = append(items, apiKeyItem{
+			KeyLimits:     service.KeyLimits{CreditLimit: k.CreditLimit, ExpiresAt: k.ExpiresAt},
 			ID:            k.ID,
 			Name:          k.Name,
 			KeyType:       keyType,
@@ -182,13 +185,14 @@ func (h *AuthHandler) ReplaceAPIKeyModelGroups(c *gin.Context) {
 		return
 	}
 	var req struct {
-		GroupIDs []int64 `json:"group_ids"`
+		Limits   *service.KeyLimits `json:"limits"`
+		GroupIDs []int64            `json:"group_ids"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if err := service.ReplaceAPIKeyModelGroups(c.Request.Context(), userID, keyID, req.GroupIDs); err != nil {
+	if err := service.ReplaceAPIKeyModelGroups(c.Request.Context(), userID, keyID, req.GroupIDs, req.Limits); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"xorm.io/xorm"
 
 	"fanapi/internal/billing"
 	"fanapi/internal/db"
@@ -23,6 +24,19 @@ const (
 	billingRefundJobRunningTimeout = 10 * time.Minute
 	billingPostJobRunningTimeout   = 10 * time.Minute
 )
+
+// Include old refunds that predate explicit key attribution.
+func checkKeySpend(sess *xorm.Session, userID, keyID, limit, amount int64) error {
+	var allowed bool
+	_, err := sess.SQL(`SELECT greatest(0,coalesce(sum(case when type='refund' then -credits::numeric else credits end),0)) + ? <= ? FROM billing_transactions b WHERE user_id=? AND type IN ('hold','charge','settle','refund') AND (api_key_id=? OR (type='refund' AND coalesce(api_key_id,0)<=0 AND corr_id<>'' AND ?=(SELECT max(t.api_key_id) FROM billing_transactions t WHERE t.user_id=b.user_id AND t.corr_id=b.corr_id AND t.type IN ('hold','charge','settle'))))`, amount, limit, userID, keyID, keyID).Get(&allowed)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return fmt.Errorf("API 密钥累计积分限额不足")
+	}
+	return nil
+}
 
 // WriteTx 写入一条计费流水，并在需要时同步余额。
 // poolKeyID 为本次请求使用的号池 Key ID（0 表示未使用号池）。
@@ -160,6 +174,17 @@ func WriteTx(ctx context.Context, userID, channelID, apiKeyID, poolKeyID int64, 
 				compensateRedis("duplicate_consumption_tx")
 				billing.InvalidateBalanceCache(context.Background(), userID)
 				return fmt.Errorf("%w: %s", ErrDuplicateBillingTransaction, consumptionDedupeKey)
+			}
+		}
+		if apiKeyID > 0 && credits > 0 && txType != "refund" {
+			var limit int64
+			found, err := sess.SQL("SELECT credit_limit FROM api_keys WHERE id=? AND credit_limit>0 FOR UPDATE", apiKeyID).Get(&limit)
+			if err == nil && found {
+				err = checkKeySpend(sess, userID, apiKeyID, limit, credits)
+			}
+			if err != nil {
+				_ = sess.Rollback()
+				return handlePreAppliedFailure("key_limit", err)
 			}
 		}
 		if err := billing.ApplyQuotaLeaseTx(sess, userID, txType, generalCredits); err != nil {

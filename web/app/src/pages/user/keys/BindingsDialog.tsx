@@ -13,6 +13,7 @@ import type { ApiKeyModelGroup } from '@/lib/api/user'
  * dialog cannot be dismissed while the request is in flight.
  */
 export function BindingsDialog({
+  limitsFields,
   open,
   keyName,
   onClose,
@@ -24,6 +25,7 @@ export function BindingsDialog({
   saving,
   onSave,
 }: {
+  limitsFields: React.ReactNode
   open: boolean
   keyName?: string
   onClose: () => void
@@ -50,6 +52,7 @@ export function BindingsDialog({
           </DialogDescription>
         </DialogHeader>
         <div className='-mx-1 flex min-w-0 flex-col gap-3 overflow-y-auto px-1 pb-1'>
+          {limitsFields}
           <ModelGroupSelector groups={groups} selectedIds={ids} onChange={onIdsChange} />
           {ids.length === 0 ? <p className='text-[13px] text-destructive'>至少保留一个模型分组。</p> : null}
           {error ? (

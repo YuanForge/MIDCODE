@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button'
 import { useAsync } from '@/hooks/use-async'
 import { getApiErrorMessage } from '@/lib/api/http'
 import { userApi, type ApiKeyModelGroup, type ApiKeyRecord } from '@/lib/api/user'
+import { Input } from '@/components/ui/input'
+import { exactCredits, parseCreditsInput } from '@/lib/formatters/credits'
 import { copyToClipboard } from '@/lib/clipboard'
 import { BindingsDialog } from '@/pages/user/keys/BindingsDialog'
 import { CreatedKeyDialog } from '@/pages/user/keys/CreatedKeyDialog'
@@ -24,6 +26,12 @@ function orderedGroupIds(item?: ApiKeyRecord) {
     .filter(Boolean)
 }
 
+function localExpiry(value?: string | null) {
+  if (!value) return ''
+  const date = new Date(value)
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19)
+}
+
 /** API keys: the ledger of keys, with create, edit-groups and delete as dialogs on top of it. */
 export function UserKeysPage() {
   const { data: keys, loading, error: loadError, reload } = useAsync(async () => {
@@ -36,6 +44,19 @@ export function UserKeysPage() {
     return response.groups ?? []
   }, [] as ApiKeyModelGroup[])
 
+  const [quota, setQuota] = useState('')
+  const [expiry, setExpiry] = useState('')
+  function limitsPayload() {
+    const limit = quota.trim() ? parseCreditsInput(quota) : 0
+    if (limit === null || (quota.trim() && limit === 0)) throw new Error('请输入大于零的积分限额，最多六位小数')
+    return { credit_limit: limit, expires_at: expiry ? new Date(expiry).toISOString() : null }
+  }
+  const limitsFields = (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <label className="grid gap-2 text-sm">累计限额（积分）<Input inputMode="decimal" placeholder="无限制" value={quota} onChange={e => setQuota(e.target.value)} /></label>
+      <label className="grid gap-2 text-sm">到期时间（留空为无限制）<Input type="datetime-local" step="1" value={expiry} onChange={e => setExpiry(e.target.value)} /></label>
+    </div>
+  )
   const [mutError, setMutError] = useState('')
   const [createError, setCreateError] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
@@ -60,12 +81,14 @@ export function UserKeysPage() {
 
   // Saving the groups a key already has would change nothing, so the dialog waits for a real change.
   const savedIds = orderedGroupIds(bindingKey)
-  const bindingUnchanged = bindingIds.length === savedIds.length && bindingIds.every((id, index) => id === savedIds[index])
+  const bindingUnchanged = quota === (bindingKey?.credit_limit ? exactCredits(bindingKey.credit_limit) : '') && expiry === localExpiry(bindingKey?.expires_at) && bindingIds.length === savedIds.length && bindingIds.every((id, index) => id === savedIds[index])
 
   const error = loadError || mutError
 
   function openCreate() {
     setCreateError('')
+    setQuota('')
+    setExpiry('')
     setCreateOpen(true)
   }
 
@@ -81,7 +104,7 @@ export function UserKeysPage() {
     setSubmitting(true)
     setCreateError('')
     try {
-      const response = await userApi.createApiKey(newKeyName.trim(), selectedGroupIds)
+      const response = await userApi.createApiKey(newKeyName.trim(), selectedGroupIds, limitsPayload())
       setCreatedKey(String((response as { key?: string }).key ?? ''))
       setCreateOpen(false)
       setNewKeyName('')
@@ -96,6 +119,8 @@ export function UserKeysPage() {
 
   function openBindings(item: ApiKeyRecord) {
     setBindingError('')
+    setQuota(item.credit_limit ? exactCredits(item.credit_limit) : '')
+    setExpiry(localExpiry(item.expires_at))
     setBindingKey(item)
     setBindingIds(orderedGroupIds(item))
   }
@@ -105,7 +130,7 @@ export function UserKeysPage() {
     setBindingError('')
     setBindingSaving(true)
     try {
-      await userApi.replaceApiKeyModelGroups(bindingKey.id, bindingIds)
+      await userApi.replaceApiKeyModelGroups(bindingKey.id, bindingIds, limitsPayload())
       toast.success(`已更新「${bindingKey.name || '未命名'}」的模型分组`)
       setBindingKey(undefined)
       reload()
@@ -157,6 +182,7 @@ export function UserKeysPage() {
       <KeyTable keys={keys} loading={loading} onBind={openBindings} onRenamed={reload} onDelete={setPendingDeleteId} />
 
       <CreateKeyDialog
+        limitsFields={limitsFields}
         open={createOpen}
         onOpenChange={setCreateOpen}
         name={newKeyName}
@@ -169,6 +195,7 @@ export function UserKeysPage() {
         onSubmit={() => void handleCreate()}
       />
       <BindingsDialog
+        limitsFields={limitsFields}
         open={Boolean(bindingKey)}
         keyName={bindingKey?.name}
         onClose={() => setBindingKey(undefined)}

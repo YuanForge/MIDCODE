@@ -10,6 +10,7 @@ import type { ApiKeyModelGroup } from '@/lib/api/user'
 
 /** New key: a name and an ordered list of model groups. Errors show inside the dialog, where the person is looking. */
 export function CreateKeyDialog({
+  limitsFields,
   open,
   onOpenChange,
   name,
@@ -21,6 +22,7 @@ export function CreateKeyDialog({
   submitting,
   onSubmit,
 }: {
+  limitsFields: React.ReactNode
   open: boolean
   onOpenChange: (open: boolean) => void
   name: string
@@ -49,6 +51,7 @@ export function CreateKeyDialog({
               placeholder='例如：我的项目'
             />
           </div>
+          {limitsFields}
           <div className='flex flex-col gap-2'>
             <Label>模型分组顺序</Label>
             <p className='-mt-1 text-[13px] text-muted-foreground'>第一组优先调用，后续分组只在可重试失败时作为回退。</p>

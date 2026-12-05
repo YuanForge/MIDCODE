@@ -35,7 +35,9 @@ export type UserTransaction = {
   description?: string
 }
 
-export type ApiKeyRecord = {
+export type KeyLimits = { credit_limit: number; expires_at: string | null }
+
+export type ApiKeyRecord = Partial<KeyLimits> & {
   id?: number
   name?: string
   key?: string
@@ -321,14 +323,14 @@ export const userApi = {
   listDashboardKeys: () => http.get<{api_keys: ApiKeyRecord[]}>('/user/apikeys', {params: {view: 'dashboard'}}),
   listApiKeys: () =>
     http.get<{ api_keys?: ApiKeyRecord[]; keys?: ApiKeyRecord[] } | ApiKeyRecord[]>('/user/apikeys'),
-  createApiKey: (name: string, groupIds: number[]) =>
-    http.post<Record<string, unknown>>('/user/apikeys', { name, group_ids: groupIds }),
+  createApiKey: (name: string, groupIds: number[], limits?: KeyLimits) =>
+    http.post<Record<string, unknown>>('/user/apikeys', { name, group_ids: groupIds, limits }),
   listModelGroups: () =>
     http.get<{ groups?: ApiKeyModelGroup[] }>('/user/model-groups'),
   listApiKeyModelGroups: (id: number) =>
     http.get<{ groups?: ApiKeyModelGroupBinding[] }>(`/user/apikeys/${id}/model-groups`),
-  replaceApiKeyModelGroups: (id: number, groupIds: number[]) =>
-    http.put<{ groups?: ApiKeyModelGroupBinding[] }>(`/user/apikeys/${id}/model-groups`, { group_ids: groupIds }),
+  replaceApiKeyModelGroups: (id: number, groupIds: number[], limits?: KeyLimits) =>
+    http.put<{ groups?: ApiKeyModelGroupBinding[] }>(`/user/apikeys/${id}/model-groups`, { group_ids: groupIds, limits }),
   deleteApiKey: (id: number) =>
     http.delete<Record<string, unknown>>(`/user/apikeys/${id}`),
   renameApiKey: (id: number, name: string) =>
