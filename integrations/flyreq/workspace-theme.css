@@ -382,6 +382,7 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
 [data-studio-about] .studio-about-chevron { margin-inline-start: auto; transition: transform .15s; }
 [data-studio-about] details[open] .studio-about-chevron { transform: rotate(90deg); }
 [data-studio-backup] h4 { font-size: 15px; }
+.studio-backup-nav { display: none; }
 [data-studio-backup] div:has(>div>h4), [data-studio-backup] div:has(>div>div>h4) {
   border-color: var(--border);
   border-radius: 12px;
@@ -395,13 +396,18 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   }
   [data-studio-settings]:has([data-studio-backup]:not([hidden])) [data-slot=tabs] {
     display: grid; grid-template-columns: clamp(160px,15.7vw,270px) minmax(0,1fr); overflow: hidden;
+    grid-template-rows: auto minmax(0,1fr);
   }
   [data-studio-settings]:has([data-studio-backup]:not([hidden])) [role=tablist] {
-    height: 100%; padding: 12px; flex-direction: column; align-items: stretch; justify-content: flex-start;
+    grid-area: 1 / 2; justify-content: flex-start;
+  }
+  .studio-backup-nav {
+    display: flex; grid-area: 1 / 1 / 3 / 2; padding: 12px; flex-direction: column;
     background: var(--studio-panel); border-right: 1px solid var(--border);
   }
-  [data-studio-settings]:has([data-studio-backup]:not([hidden])) [role=tab] { justify-content: flex-start; }
-  [data-studio-settings] [data-studio-backup] { min-width: 0; }
+  .studio-backup-nav button { display:flex; gap:14px; align-items:center; padding:14px 18px; border-radius:10px; }
+  .studio-backup-nav button:is(:hover,:focus-visible,[aria-current=page]) { color:var(--primary); background:var(--sidebar-accent); }
+  [data-studio-settings] [data-studio-backup] { min-width: 0; grid-area: 2 / 2; }
   [data-studio-about] > div { padding-inline: clamp(12px,3vw,60px); }
 }
 @media (min-width: 1024px) {

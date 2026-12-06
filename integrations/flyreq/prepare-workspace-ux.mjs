@@ -282,3 +282,18 @@ await replace(agentWorkspace, `          <div className="flex h-full flex-col it
 await replace(messageBubble, "  Bot,\n", '');
 await replace(messageBubble, '<Bot className="h-4 w-4" />', '<img className="studio-agent-avatar" src="/studio-preview/image-examples/agent-avatar.webp" alt="" />');
 await replace(messageBubble, "<div className={cn('flex gap-2.5 group/message'", "<div data-agent-role={message.role} className={cn('flex gap-2.5 group/message'");
+
+await replace(settingsFile, '  const [backupProgress, setBackupProgress]', `  const [settingsTab, setSettingsTab] = useState('models');
+  useEffect(() => { if (!isOpen) setSettingsTab('models'); }, [isOpen]);
+  const [backupProgress, setBackupProgress]`);
+await replace(settingsFile, '<Tabs defaultValue="models"', '<Tabs value={settingsTab} onValueChange={value => setSettingsTab(String(value))}');
+await replace(settingsFile, '<TabsContent data-studio-backup=""', `{settingsTab === 'backup' && <nav className="studio-backup-nav" aria-label={t('settings.title')}>
+            {([
+              ['models', t('settings.modelsTab'), ImageIcon],
+              ['backup', t('settings.backupTab'), Database],
+              ['about', t('settings.aboutTab'), Info],
+            ] as const).map(([value, label, Icon]) =>
+              <button type="button" key={value} aria-current={settingsTab === value ? 'page' : undefined}
+                onClick={() => setSettingsTab(value)}><Icon size={18} />{label}</button>)}
+          </nav>}
+          <TabsContent data-studio-backup=""`);
