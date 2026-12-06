@@ -840,3 +840,10 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   [data-studio-page=reverse-prompt] .studio-reverse-controls button:is([title="开始反推提示词"],[title="停止反推"]) { height:clamp(48px,7vh,70px); }
   [data-studio-page=reverse-prompt] .studio-reverse-empty { min-height:78.5vh; }
 }
+@media (min-width:1280px) {
+  [data-reverse-result] { min-height:78.5vh; display:flex; flex-direction:column; padding:clamp(16px,1.16vw,24px); border-radius:16px; background:var(--studio-panel); }
+  [data-reverse-result] > :first-child { min-height:5.85vh; margin-bottom:1.2vh; }
+  [data-reverse-result] .font-medium.text-foreground { font-size:clamp(20px,1.55vw,28px); font-weight:650; }
+  [data-reverse-result] button[title="复制全文"] { height:5.4vh; padding-inline:1.4vw; border:1px solid var(--border); border-radius:12px; }
+  [data-reverse-result] > .whitespace-pre-wrap { flex:1; padding:1.1vh 1.35vw; font-size:clamp(17px,1.35vw,24px); line-height:1.75; border-radius:14px; }
+}

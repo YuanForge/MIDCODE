@@ -236,6 +236,8 @@ await replace(reverseFile, 'className="flex flex-wrap items-center gap-1.5 px-4 
 await replace(reverseFile, '<Square className="w-4 h-4" />\n                  </Button>', '<Square className="w-4 h-4" /><span>停止反推</span>\n                  </Button>');
 await replace(reverseFile, '<ArrowUp className="w-5 h-5" />}', '<ArrowUp className="w-5 h-5" />}<span>开始反推</span>');
 await replace(reverseFile, '<div className="flex min-h-60 flex-col', '<div className="studio-reverse-empty flex min-h-60 flex-col');
+await replace(reverseFile, "<div className={cn(!inline && 'rounded-xl", "<div data-reverse-result={inline ? undefined : ''} className={cn(!inline && 'rounded-xl");
+await replace(reverseFile, "{copied ? '已复制' : '复制'}", "{copied ? '已复制' : '复制结果'}");
 await replace(reverseFile, '<ScanSearch className="h-7 w-7 text-muted-foreground" />', '<h2 className="studio-reverse-heading"><ScanSearch size={18} />反推结果</h2>');
 
 const assetsFile = 'frontend/src/components/assets/AssetsWorkspace.tsx';
