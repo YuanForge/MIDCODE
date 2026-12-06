@@ -196,6 +196,12 @@ await replace(reverseFile, '<div className="flex min-h-60 flex-col', '<div class
 await replace(reverseFile, '<ScanSearch className="h-7 w-7 text-muted-foreground" />', '<h2 className="studio-reverse-heading"><ScanSearch size={18} />反推结果</h2>');
 
 const assetsFile = 'frontend/src/components/assets/AssetsWorkspace.tsx';
+await replace(assetsFile, "          'grid items-start gap-3',", "          'grid items-start gap-3',\n          viewSize === 'normal' && 'studio-media-grid',");
+await replace(assetsFile, '      className="relative block aspect-square', '      aria-label={asset.name}\n      className="relative block aspect-square');
+await replace(assetsFile, '<button ref={elementRef} type="button" onClick={onPreview}', '<button ref={elementRef} type="button" aria-label={asset.name} onClick={onPreview}');
+await replace(assetsFile, '      {!isLoaded && thumbUrl && (', '      <ImageIcon aria-hidden="true" className="studio-media-kind" />\n      {!isLoaded && thumbUrl && (');
+await replace(assetsFile, '          <Button\n            variant="outline"\n            size="sm"\n            onClick={() => setDeleteSelectedOpen(true)}', '          <Button\n            data-bulk-action=""\n            variant="outline"\n            size="sm"\n            onClick={() => setDeleteSelectedOpen(true)}');
+await replace(assetsFile, '            onClick={() => void downloadSelectedAssets()}', '            data-bulk-action=""\n            onClick={() => void downloadSelectedAssets()}');
 const assetSection = '<section className={cn(\'min-w-0 space-y-4 overflow-hidden\', wideMode && \'xl:flex xl:h-full xl:min-h-0 xl:flex-col\')}>';
 await replace(assetsFile, assetSection, `<div className="studio-assets-layout">
       <nav className="studio-asset-types" aria-label={t('assets.title')}>
