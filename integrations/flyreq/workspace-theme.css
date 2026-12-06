@@ -792,3 +792,16 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   .studio-example-strip img { aspect-ratio:1.64; }
   [data-studio-page=image-generation] .sticky:has(.studio-image-submit) { padding-inline:15px; }
 }
+.studio-reference-heading { display:flex; align-items:center; gap:7px; margin-bottom:10px; font-weight:600; }
+@media (min-width:1100px) {
+  .studio-reference-uploads { align-items:center; overflow-x:auto; padding:4px 0; }
+  .studio-shell .studio-reference-uploads > .border-dashed,
+  .studio-reference-attachments button:has(> img) {
+    flex:none; width:clamp(125px,10vw,172px); height:clamp(76px,11vh,106px);
+    border-radius:12px;
+  }
+  .studio-shell .studio-reference-uploads > .border-dashed { display:grid; align-content:center; padding:4px; }
+  .studio-reference-uploads > .border-dashed > p:not(:first-of-type) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .studio-reference-attachments { flex:none; }
+  .studio-reference-attachments > div { flex-wrap:nowrap; padding:4px; }
+}

@@ -152,8 +152,18 @@ await fs.copyFile(new URL('./StudioReferenceLibrary.tsx', import.meta.url), reso
 await replace(imageWorkbenchFile, 'import { AgentAssetPickerDialog,', "import { StudioReferenceLibrary } from './StudioReferenceLibrary';\nimport { AgentAssetPickerDialog,");
 const originalAssetPicker = (await fs.readFile(resolve(root, imageWorkbenchFile), 'utf8')).match(/                <button\s+type="button"\s+onClick=\{\(\) => setAssetPickerOpen\(true\)\}[\s\S]*?<\/button>/)?.[0];
 if (!originalAssetPicker) throw Error('Missing image reference picker');
+const imageSource = await fs.readFile(resolve(root, imageWorkbenchFile), 'utf8');
+const attachments = imageSource.match(/            \{pendingFiles\.length > 0 && \(\n              <div className="px-4 pb-2">[\s\S]*?\n            \)\}/)?.[0];
+if (!attachments) throw Error('Missing image reference attachments');
+await replace(imageWorkbenchFile, attachments, '            <StudioReferenceLibrary disabled={loading || pendingFiles.length >= maxImages} browse={() => setAssetPickerOpen(true)} select={handleImportAssets} />');
 await replace(imageWorkbenchFile, originalAssetPicker, '');
-await replace(imageWorkbenchFile, '            {pendingFiles.length > 0 && (', '            <StudioReferenceLibrary disabled={loading || pendingFiles.length >= maxImages} browse={() => setAssetPickerOpen(true)} select={handleImportAssets} />\n            {pendingFiles.length > 0 && (');
+await replace(imageWorkbenchFile, '<div className="flex gap-3">\n                <div\n                  onDrop={handleDrop}', `<h3 className="studio-reference-heading"><CloudUpload size={18}/>{locale === 'en' ? 'Reference images' : '参考图'}</h3>
+              <div className="studio-reference-uploads flex gap-3">
+                ${attachments.replace('px-4 pb-2', 'studio-reference-attachments')}
+                <div
+                  onDrop={handleDrop}`);
+await replace(imageWorkbenchFile, 'type="file"\n                    accept="image/*"', 'type="file"\n                    aria-label={locale === "en" ? "Upload reference image" : "上传参考图"}\n                    title={t("workbench.uploadHint")}\n                    accept="image/*"');
+await replace(imageWorkbenchFile, ": t('workbench.referenceImagesOptional')", ": (locale === 'en' ? 'Upload reference image' : '上传参考图')");
 await replace(imageWorkbenchFile, 'const { t } = useI18n();', 'const { t, locale } = useI18n();');
 await replace(imageWorkbenchFile, '<Button onClick={handleSubmit} disabled={!canSubmit} size="icon"', '<Button className="studio-image-submit" onClick={handleSubmit} disabled={!canSubmit}');
 await replace(imageWorkbenchFile, '{loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <ArrowUp className="w-5 h-5" />}',
