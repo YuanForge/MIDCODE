@@ -877,3 +877,16 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
     top:calc(14.5% - 1.4rem); right:calc(25% + 1rem); z-index:2;
   }
 }
+@media (min-width:1100px) {
+  [data-studio-backup] > div > .space-y-2:first-child:has(>h3) {
+    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+  }
+  [data-studio-backup] .rounded-lg.border:has(h4) { margin-block:0 12px; padding:clamp(14px,1.1vw,22px); }
+  [data-studio-backup] .rounded-lg.border:has(h4) > div > svg { display:none; }
+  [data-studio-backup] .flex-1:has(>h4):has(>button) {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:6px 20px; min-height:7.2vh;
+  }
+  [data-studio-backup] .flex-1:has(>h4):has(>button) > :is(h4,p,button) { margin:0; }
+  [data-studio-backup] .flex-1:has(>h4):has(>button) > button { grid-column:2; grid-row:1 / span 2; min-height:44px; }
+  [data-studio-backup] textarea { min-height:clamp(76px,10vh,100px); }
+}
