@@ -89,3 +89,17 @@ await replace(videoFile, '        ))}</div>}\n      </section>', `        ))}</d
         </div>}
       </section>`);
 await import('node:fs/promises').then(fs => fs.copyFile(new URL('./studio-preview.webp', import.meta.url), resolve(root, 'frontend/public/studio-preview.webp')));
+await replace(videoFile, '<div data-testid="video-parameter-grid"', `<div className="studio-quick-params">
+                      {resolutionCapability.visible && <select aria-label={t('video.resolution')} value={activeProtocolResolution} onChange={e => { const value=Number(e.target.value); setResolution(value); setResolutionMode('preset'); updateVideoSizeFromAspectRatio(sizeAspectRatio,value); }}>
+                        {Array.from(new Set([...resolutionCapability.values,activeProtocolResolution])).map(v => <option key={v} value={v}>{getVideoResolutionLabel(v)}</option>)}
+                      </select>}
+                      <select aria-label={t('video.seconds')} value={activeSeconds} onChange={e => {setSeconds(Number(e.target.value));setDurationMode('preset');}}>
+                        {Array.from(new Set([...durationOptions,activeSeconds])).map(v => <option key={v} value={v}>{v}{locale === 'en' ? 's' : '秒'}</option>)}
+                      </select>
+                      {(sizeCapability.visible || protocolProfile.parameters.aspectRatio.visible) && <select aria-label={t('video.aspectRatio')} value={sizeCapability.visible ? sizeAspectRatio : activeAspectRatio} onChange={e => sizeCapability.visible ? updateVideoSizeFromAspectRatio(e.target.value,activeProtocolResolution) : setAspectRatio(e.target.value)}>
+                        {(sizeCapability.visible ? sizeAspectRatioOptions : protocolAspectRatioOptions).map(v => <option key={v}>{v}</option>)}
+                      </select>}
+                    </div>
+                    <details className="studio-advanced"><summary>{locale === 'en' ? 'Advanced settings' : '高级设置'}</summary><div data-testid="video-parameter-grid"`);
+await replace(videoFile, '</Popover>\n                    </div>\n                  </div>\n                </div>', '</Popover>\n                    </div>\n                  </div>\n                </div></details>');
+await replace(videoFile, '<ArrowUp className="size-5" />}</Button>', "<span>{t('video.generate')}</span>}</Button>");

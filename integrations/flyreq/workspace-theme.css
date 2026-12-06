@@ -78,3 +78,45 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   [data-midcode-video] > [data-studio-screen] { align-self:stretch; }
   .studio-shell [data-studio-drawer=open] aside { margin:0; }
 }
+.studio-quick-params{display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));gap:12px}
+.studio-quick-params select{width:100%;height:44px;border:1px solid var(--border);border-radius:10px;background:var(--card);padding-inline:10px}
+.studio-advanced summary{cursor:pointer;font-size:.75rem;color:var(--muted-foreground)}
+[data-studio-inspector] .sticky:has(button[title]){width:100%;margin:0;align-items:center}
+[data-studio-inspector] .sticky button:last-of-type{width:auto;flex:1;height:44px;background:#28525d;color:white;font-size:1rem;border-radius:10px}
+[data-studio-inspector] .sticky button:last-of-type:disabled{opacity:.65}
+@media(min-width:1024px){
+  div:has(>div>.studio-shell),div:has(>div>div>.studio-shell){background:transparent}
+  body:has(.studio-shell){background:radial-gradient(ellipse at 5% 5%,#d1e8e5,transparent 60%),linear-gradient(120deg,#bfdae0,#d4e9f2 65%,#a9e0e1)}
+  [data-theme=dark] body:has(.studio-shell){background:linear-gradient(120deg,#17272d,#152029 65%,#203535)}
+  .studio-shell{gap:0;border-radius:1.15rem;background:var(--studio-panel);box-shadow:0 12px 42px #335a6814}
+  div:has(>.studio-shell){padding:3.1vh 1.32vw 4vh}
+  .studio-topbar{height:8.2vh;min-height:60px;flex-shrink:0;background:transparent;border:0;border-bottom:1px solid var(--border);border-radius:0;box-shadow:none;padding:0 1.2vw}
+  .studio-topbar strong{flex:0 1 26vw;margin:0;font-size:clamp(17px,1.3vw,23px)}
+  .studio-topbar strong:before{content:"M";margin-right:10px;color:#34bcb5;font-size:1.65em;font-weight:850}
+  .studio-topbar button,.studio-topbar a{font-size:clamp(14px,1.15vw,20px);padding:.5em 1em}
+  .studio-topbar a{border-radius:.8rem;border-color:#718c92}
+  [data-midcode-video]{padding:1.35vh 1vw 2vh 1.32vw;grid-template-columns:minmax(0,1.9fr) minmax(320px,1fr);gap:.55vh 1.32vw}
+  .studio-video-title{font-size:clamp(28px,2.55vw,44px);height:5.2vh}
+  [data-midcode-video]>[data-studio-screen]{padding-top:1.85vh}
+  .studio-empty-preview,[data-studio-screen] article>div:first-child:has(>video){aspect-ratio:1029/445;border-radius:.8rem;overflow:hidden}
+  [data-studio-screen] article>div:first-child>video{height:100%;width:100%;aspect-ratio:auto;object-fit:contain;background:#101b20}
+  [data-midcode-video]>[data-studio-inspector]{padding:2.2vh 1.32vw;display:flex;flex-direction:column;height:100%;border-radius:1.25rem;box-shadow:none;background:var(--studio-panel)}
+  [data-studio-inspector]>div:first-child p,[data-studio-inspector]>div:first-child svg{display:none}
+  [data-studio-inspector]>div:has(#video-generation-prompt){flex:1;overflow:visible;gap:1.4vh}
+  [data-studio-inspector] div:has(> #video-generation-prompt){flex-shrink:0;background:var(--card);border-radius:12px}
+  [data-studio-inspector] #video-generation-prompt{height:19vh;min-height:82px;font-size:clamp(14px,1.13vw,20px)}
+  [data-studio-inspector] label[for=video-generation-prompt],[data-studio-inspector] #video-generation-prompt+p{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+  [data-studio-inspector] div:has(>div>label[for=image-reference-input]){border:0;background:var(--muted);padding:.55vh}
+  [data-studio-inspector] label:has(>svg){flex-direction:row}
+  [data-studio-inspector] label[for$="-reference-input"] span:last-child{display:none}
+  [data-studio-inspector] button:has(>svg.lucide-images){min-height:0;padding:.1em;border:0;background:none;justify-self:end;font-size:11px}
+  [data-studio-inspector] div:has(>#video-generation-params-content){border:0;background:none;padding:0}
+  [data-studio-inspector] button[aria-controls=video-generation-params-content]{display:none}
+  #video-generation-params-content{display:block;margin:0}
+  #video-generation-params-content>div:first-child{grid-template-columns:1fr;gap:1vh}
+  #video-generation-params-content>div:first-child>div{display:grid;grid-template-columns:14% 1fr;align-items:center}
+  #video-generation-params-content>div:first-child label{font-size:1rem;color:var(--foreground)}
+  #video-generation-params-content [role=combobox],#video-generation-params-content button[aria-haspopup=listbox]{min-height:4.8vh}
+  [data-studio-inspector] .sticky{position:static;margin-top:auto!important;background:none;border:0;padding:0}
+  [data-studio-inspector] .sticky button:last-of-type{height:6.8vh}
+}
