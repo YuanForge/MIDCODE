@@ -203,6 +203,23 @@ await replace(assetsFile, '      {!isLoaded && thumbUrl && (', '      <ImageIcon
 await replace(assetsFile, '          <Button\n            variant="outline"\n            size="sm"\n            onClick={() => setDeleteSelectedOpen(true)}', '          <Button\n            data-bulk-action=""\n            variant="outline"\n            size="sm"\n            onClick={() => setDeleteSelectedOpen(true)}');
 await replace(assetsFile, '            onClick={() => void downloadSelectedAssets()}', '            data-bulk-action=""\n            onClick={() => void downloadSelectedAssets()}');
 const assetSection = '<section className={cn(\'min-w-0 space-y-4 overflow-hidden\', wideMode && \'xl:flex xl:h-full xl:min-h-0 xl:flex-col\')}>';
+const assetSelection = `      {visibleAssets.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Button variant="outline" size="sm" onClick={toggleSelectVisible} className="gap-1.5">
+            <Check className="h-3.5 w-3.5" />
+            {allVisibleSelected ? t('assets.clearPageSelection') : t('assets.selectPage')}
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            {t('assets.selectedCount', { count: selectedCount })}
+          </span>
+        </div>
+      )}`;
+await replace(assetsFile, assetSelection, '');
+await replace(assetsFile, '          <div className="flex flex-wrap items-center gap-3">\n            <p className="text-xs text-muted-foreground">{t(\'assets.count\'', `          <Popover>
+            <PopoverTrigger asChild><Button variant="ghost" size="icon-sm" aria-label={t('assets.selectPage')}><Check /></Button></PopoverTrigger>
+            <PopoverContent align="start" className="grid gap-3">
+            <p className="text-xs text-muted-foreground">{t('assets.count'`);
+await replace(assetsFile, '            <StorageEstimate totalBytes={totalBytes} />\n          </div>', '            <StorageEstimate totalBytes={totalBytes} />\n' + assetSelection + '\n            </PopoverContent>\n          </Popover>');
 await replace(assetsFile, assetSection, `<div className="studio-assets-layout">
       <nav className="studio-asset-types" aria-label={t('assets.title')}>
         {assetKinds.map(({ kind, label, Icon }) =>
