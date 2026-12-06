@@ -41,7 +41,7 @@ export function StudioImageExamples({ jobs, onShowHistory }: { jobs?: StoredJob[
   const [previewOpen, setPreviewOpen] = useState(false);
   const language = locale === 'en' ? 'en' : 'zh';
   const current = items[selected] ?? items[0];
-  return <section className="studio-image-examples">
+  const gallery = <section className="studio-image-examples">
     {current && <div className="studio-example-stage">
       <img className="studio-image-preview" src={assetUrl(current)} alt={current[language]} />
       <div className="studio-example-actions">
@@ -51,11 +51,16 @@ export function StudioImageExamples({ jobs, onShowHistory }: { jobs?: StoredJob[
     </div>}
     {current && previewOpen && createPortal(<HistoryImagePreview images={items.map(assetUrl)}
       alt={current[language]} initialIndex={items.indexOf(current)} onIndexChange={setSelected} onClose={() => setPreviewOpen(false)} />, document.body)}
-    <header><h2><Clock3 size={17}/>{jobs ? (language === 'en' ? 'History' : '历史记录') : (language === 'en' ? 'Example images' : '示例图片')}</h2>
-      {onShowHistory && <button type="button" onClick={onShowHistory}>{language === 'en' ? 'All history' : '全部记录'}<ChevronRight size={16}/></button>}</header>
+    {jobs && <header><h2><Clock3 size={17}/>{jobs ? (language === 'en' ? 'History' : '历史记录') : (language === 'en' ? 'Example images' : '示例图片')}</h2>
+      {onShowHistory && <button type="button" onClick={onShowHistory}>{language === 'en' ? 'All history' : '全部记录'}<ChevronRight size={16}/></button>}</header>}
     <div className="studio-example-strip">{items.map((example, index) =>
       <button key={index} type="button" aria-label={example[language]} aria-pressed={current === example} onClick={() => setSelected(index)}>
         <img src={assetUrl(example)} alt="" />
       </button>)}</div>
   </section>;
+  if (jobs) return gallery;
+  return <details className="studio-example-pip" open>
+    <summary>{language === 'en' ? 'Example images' : '示例图片'}<ChevronRight size={16} aria-hidden="true" /></summary>
+    {gallery}
+  </details>;
 }
