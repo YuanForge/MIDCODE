@@ -594,3 +594,23 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   [data-midcode-video] > [data-studio-screen] { padding-top: 16px; }
   [data-studio-inspector] #video-generation-prompt { height: clamp(190px,23vh,250px); }
 }
+.studio-canvas-card-footer { display:flex; align-items:center; gap:6px; color:var(--muted-foreground); }
+.studio-canvas-card-footer button { margin-inline-start:auto; padding:4px; border-radius:6px; }
+.studio-canvas-tags { border-top:1px solid var(--border); padding-top:14px; margin-top:10px; }
+.studio-canvas-tags summary { cursor:pointer; color:var(--muted-foreground); padding:8px 12px; }
+.studio-canvas-tags button { width:100%; }
+.studio-canvas-tags i { width:14px; height:14px; border-radius:50%; }
+@media (min-width:1024px) {
+  .studio-canvas-library { grid-template-columns:15.5% minmax(0,1fr); gap:clamp(16px,1.4vw,24px); }
+  .studio-canvas-order button { min-height:clamp(42px,5.8vh,54px); font-size:clamp(14px,1.04vw,18px); }
+  .studio-canvas-order button span { background:var(--muted); border-radius:8px; padding:0 6px; font-size:.85em; }
+  [data-studio-page=canvas] .studio-canvas-list h2 { font-size:clamp(30px,2.6vw,45px); }
+  .studio-canvas-card-footer { padding-inline:6px; }
+  .studio-canvas-library .group > button[title] { padding-inline:6px; font-size:clamp(15px,1.12vw,19px); }
+}
+@media (max-width:1023px) {
+  .studio-canvas-order { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+  .studio-canvas-order button { display:inline-flex; align-items:center; gap:4px; padding:6px; }
+  .studio-canvas-tags { width:100%; margin:0; padding:0; }
+  .studio-canvas-tags button { width:auto; }
+}
