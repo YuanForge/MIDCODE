@@ -254,3 +254,11 @@ await fs.copyFile(new URL('./StudioGifPlayer.tsx', import.meta.url), resolve(roo
 await replace(gifReview, "import { Slider }", "import { StudioGifPlayer } from './StudioGifPlayer';\nimport { Slider }");
 await replace(gifReview, "{props.status === 'idle' && (", "{(props.status === 'idle' || props.gridImageUrl) && <StudioGifPlayer key={props.gridImageUrl ?? 'sample'} gridUrl={props.gridImageUrl} delay={props.gridImageUrl ? props.frameDelayMs : 100} />}\n      {props.status === 'idle' && (");
 await replace(gifReview, 'flex min-h-64 flex-col items-center justify-center text-center', 'mt-3 flex flex-col items-center text-center');
+
+const gifParams = 'frontend/src/components/gif/GifParametersPanel.tsx';
+await fs.copyFile(new URL('./StudioGifNavigation.tsx', import.meta.url), resolve(root, 'frontend/src/components/gif/StudioGifNavigation.tsx'));
+await replace(gifWorkspace, "import { StudioGifFrames }", "import { StudioGifNavigation } from '@/components/gif/StudioGifNavigation';\nimport { StudioGifFrames }");
+await replace(gifWorkspace, '<div className="studio-gif-editor">', '<StudioGifNavigation />\n        <div className="studio-gif-editor">');
+await replace(gifParams, 'type="file"', 'id="studio-gif-reference" type="file"');
+await replace(gifParams, '<Textarea', '<Textarea id="studio-gif-prompt"');
+await replace(gifReview, '<header className=', '<header id="studio-gif-review" tabIndex={-1} className=');

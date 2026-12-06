@@ -7,7 +7,7 @@ export function StudioGifFrames({ gridUrl }: { gridUrl?: string | null }) {
     ? (english ? 'Animation frames' : '动画分镜')
     : (english ? 'Example frames' : '示例分镜');
   return (
-    <figure className="studio-gif-frames">
+    <figure id="studio-gif-frames" tabIndex={-1} className="studio-gif-frames">
       <figcaption>{title}</figcaption>
       <ol>
         {Array.from({ length: 12 }, (_, frame) => (
