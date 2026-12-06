@@ -783,3 +783,12 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   }
   [data-studio-page=image-generation] .studio-image-preview { aspect-ratio:1241 / 581; }
 }
+.studio-image-examples > header { display:flex; align-items:center; justify-content:space-between; padding-inline:14px; margin-top:16px; }
+.studio-image-examples > header :is(h2,button) { display:inline-flex; align-items:center; gap:8px; }
+.studio-image-examples > header button { font-size:14px; }
+@media (min-width:1100px) {
+  .studio-example-strip { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:12px; padding:2px 14px; }
+  .studio-example-strip button { width:100%; }
+  .studio-example-strip img { aspect-ratio:1.64; }
+  [data-studio-page=image-generation] .sticky:has(.studio-image-submit) { padding-inline:15px; }
+}

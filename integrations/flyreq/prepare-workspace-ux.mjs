@@ -139,6 +139,9 @@ const historyFile = 'frontend/src/components/workspace/results/HistoryJobList.ts
 await replace(historyFile, "import { CompletedJobCard }", "import { StudioImageExamples } from '@/components/StudioImageExamples';\nimport { CompletedJobCard }");
 await fs.copyFile(new URL('./StudioImageExamples.tsx', import.meta.url), resolve(root, 'frontend/src/components/StudioImageExamples.tsx'));
 await replace(historyFile, '{active && jobs.length === 0 ? (', '{active && !hasAnyJobs && jobs.length === 0 && singleColumn && largeThumbnail ? <StudioImageExamples /> : active && jobs.length === 0 ? (');
+await replace(historyFile, '  const hasActiveTimers =', '  const [showRecords, setShowRecords] = useState(false);\n  const { locale } = useI18n();\n  const previewHistory = singleColumn && largeThumbnail && active && jobs[0]?.status === "completed" && jobs.some(job => job.status === "completed" && (job.images?.length || job.imageData));\n  const hasActiveTimers =');
+await replace(historyFile, '      <JobsHeader', '      {previewHistory && !showRecords ? <StudioImageExamples jobs={jobs} onShowHistory={() => setShowRecords(true)} /> : <>\n      {previewHistory && <button type="button" className="self-start text-sm text-primary" onClick={() => setShowRecords(false)}>{locale === "en" ? "← Image preview" : "← 图片预览"}</button>}\n      <JobsHeader');
+await replace(historyFile, '      )}\n    </section>', '      )}\n      </>}\n    </section>');
 const settingsFile = 'frontend/src/components/SettingsModal.tsx';
 await replace(settingsFile, '<DialogContent className="flex max-h-[92vh]', '<DialogContent data-studio-settings="" className="flex max-h-[92vh]');
 await replace(settingsFile, 'v{platformVersion}', "v{platformVersion.replace(/^v/i, '')}");
