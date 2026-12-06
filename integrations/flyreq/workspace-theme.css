@@ -281,3 +281,99 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   [data-studio-page=prompt-gallery] { background: var(--studio-panel); border-radius: 16px; }
   [data-studio-page=prompt-gallery] input { max-width: 860px; }
 }
+
+@media (min-width: 1024px) {
+  .studio-shell [data-studio-page=image-generation]:has(#image-generation-prompt) {
+    padding-inline: clamp(8px, .5vw, 14px);
+  }
+  .studio-shell [data-studio-page=image-generation]:has(#image-generation-prompt) > div {
+    grid-template-columns: minmax(320px, 24.8%) minmax(0, 1fr);
+  }
+  [data-studio-page=image-generation] .sticky:has(.studio-image-submit) {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    background: var(--studio-panel);
+  }
+  [data-studio-page=image-generation] .studio-image-submit {
+    width: 100%;
+    height: 42px;
+    border-radius: 10px;
+    color: white;
+    background: #108f92;
+  }
+  #generation-params-content > .grid:first-child {
+    grid-template-columns: 1fr;
+    row-gap: 4px;
+  }
+  #generation-params-content > .grid:first-child > div {
+    display: grid;
+    grid-template-columns: 30% minmax(0, 1fr);
+    align-items: center;
+  }
+  #generation-params-content > .grid:first-child > div > * { margin: 0; }
+}
+.studio-registry-groups { display: flex; flex-wrap: wrap; gap: 4px; }
+.studio-registry-groups button { padding: 8px 12px; border-radius: 8px; text-align: start; font-size: 14px; }
+.studio-registry-groups button[aria-pressed=true] { color: var(--primary); background: var(--sidebar-accent); }
+@media(min-width: 1024px) {
+  [data-studio-settings] { width: min(80vw,1400px); max-width: none; }
+  [data-studio-settings] [role=tabpanel]:has(.studio-registry-groups) {
+    display: grid;
+    grid-template-columns: clamp(130px,13vw,210px) minmax(0,1fr);
+    align-content: start;
+    align-items: start;
+    gap: 12px 20px;
+  }
+  [data-studio-settings] [role=tabpanel][hidden] { display: none; }
+  [data-studio-settings] [role=tabpanel]:has(.studio-registry-groups) > * { grid-column: 1/-1; margin: 0; }
+  [data-studio-settings] [role=tabpanel] > .studio-registry-groups { grid-column: 1; display: grid; position: sticky; top: 0; }
+  [data-studio-settings] [role=tabpanel] > .studio-registry-group { grid-column: 2; }
+  .studio-registry-group .grid:has(>div>button) { align-items: start; }
+}
+
+[data-studio-settings] .studio-about-brand {
+  gap: 5px;
+  font-size: 25px;
+  font-weight: 680;
+  letter-spacing: -.035em;
+}
+.studio-about-brand img { border-radius: 12px; margin-bottom: 6px; }
+[data-studio-about] details {
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+}
+[data-studio-about] summary { min-height: 46px; padding-inline: 10px; }
+[data-studio-about] details > :not(summary) { margin: 0; padding: 4px 20px 16px 35px; }
+[data-studio-about] .studio-about-chevron { margin-inline-start: auto; transition: transform .15s; }
+[data-studio-about] details[open] .studio-about-chevron { transform: rotate(90deg); }
+[data-studio-backup] h4 { font-size: 15px; }
+[data-studio-backup] div:has(>div>h4), [data-studio-backup] div:has(>div>div>h4) {
+  border-color: var(--border);
+  border-radius: 12px;
+}
+@media (min-width: 1024px) {
+  [data-studio-settings]:has([data-studio-about]:not([hidden])) { max-width: min(850px,80vw); }
+  [data-studio-about] > div { padding-inline: clamp(12px,3vw,60px); }
+}
+@media (min-width: 1024px) {
+  [data-studio-settings]:has([data-studio-about]:not([hidden])) [data-slot=tabs] {
+    display: grid;
+    grid-template-columns: 146px minmax(0,1fr);
+    min-height: 0;
+  }
+  [data-studio-settings]:has([data-studio-about]:not([hidden])) [role=tablist] {
+    flex-direction: column;
+    align-items: stretch;
+    height: fit-content;
+    gap: 3px;
+    border: 0;
+    padding: 12px;
+  }
+  [data-studio-settings]:has([data-studio-about]:not([hidden])) [role=tab] { justify-content: flex-start; }
+  [data-studio-settings] [data-studio-about] { background: var(--card); }
+  [data-studio-about] > div { padding-inline: 14px; }
+}

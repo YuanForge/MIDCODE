@@ -140,3 +140,40 @@ const settingsFile = 'frontend/src/components/SettingsModal.tsx';
 await replace(settingsFile, '<DialogContent className="flex max-h-[92vh]', '<DialogContent data-studio-settings="" className="flex max-h-[92vh]');
 await replace(settingsFile, 'v{platformVersion}', "v{platformVersion.replace(/^v/i, '')}");
 await replace('frontend/src/components/workspace/WorkspaceHeader.tsx', 'className="fixed inset-0 z-[9999] select-none', 'data-studio-viewer="" className="fixed inset-0 z-[9999] select-none');
+
+const imageWorkbenchFile = 'frontend/src/components/ImageGenerationWorkbench.tsx';
+await replace(imageWorkbenchFile, 'const { t } = useI18n();', 'const { t, locale } = useI18n();');
+await replace(imageWorkbenchFile, '<Button onClick={handleSubmit} disabled={!canSubmit} size="icon"', '<Button className="studio-image-submit" onClick={handleSubmit} disabled={!canSubmit}');
+await replace(imageWorkbenchFile, '{loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <ArrowUp className="w-5 h-5" />}',
+  '{loading ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}<span>{locale === "en" ? "Generate" : "立即生成"}</span>');
+await fs.cp(new URL('./image-examples/', import.meta.url), resolve(root, 'frontend/public/image-examples'), { recursive: true });
+await replace(settingsFile, "  const [selectedImageModelId,", "  const [modelSection, setModelSection] = useState('imageModels');\n  const [selectedImageModelId,");
+const registryGroups = ['imageModels', 'videoModels', 'textModels', 'defaultModels'];
+for (const key of registryGroups) {
+  const video = key === 'videoModels';
+  const opening = '<div className="rounded-xl border p-4 space-y-4">';
+  const marker = opening + '\n              <div className="flex ' + (video ? 'flex-wrap ' : '') +
+    'items-center justify-between gap-3">\n                <div>\n                  ' +
+    (video ? '<p className="flex items-center gap-2 font-medium"><Video className="size-4" />' : '<p className="font-medium">') +
+    "{t('settings." + key + "')}";
+  const navigation = key === 'imageModels' ? `<nav className="studio-registry-groups" aria-label={t('settings.modelsTab')}>
+              {(['imageModels', 'videoModels', 'textModels', 'defaultModels'] as const).map(group =>
+                <button key={group} type="button" aria-pressed={modelSection === group} onClick={() => setModelSection(group)}>
+                  {t(('settings.' + group) as 'settings.imageModels' | 'settings.videoModels' | 'settings.textModels' | 'settings.defaultModels')}
+                </button>)}
+            </nav>
+            ` : '';
+  await replace(settingsFile, marker, navigation + marker.replace(opening,
+    '<div hidden={modelSection !== "' + key + '"} className="studio-registry-group rounded-xl border p-4 space-y-4">'));
+}
+await replace(settingsFile, "import {\n  Check,",
+  "import {\n  BookOpen,\n  ChevronRight,\n  LibraryBig,\n  ShieldCheck,\n  Check,");
+await replace(settingsFile, '<TabsContent value="about" className=', '<TabsContent data-studio-about="" value="about" className=');
+await replace(settingsFile, '<TabsContent value="backup" className=', '<TabsContent data-studio-backup="" value="backup" className=');
+await replace(settingsFile, '<h3 className="text-lg font-medium">{platformName}', '<h3 className="studio-about-brand"><img src="/studio-preview/icon-192.png" alt="" width={56} height={56} />{platformName}');
+for (const [key, icon] of Object.entries({usage: 'BookOpen', dataSources: 'Database', privacy: 'ShieldCheck', references: 'LibraryBig'})) {
+  const label = "{t('settings." + key + "')}";
+  await replace(settingsFile,
+    '<span className="text-[10px] opacity-60 transition-transform group-open:rotate-90">▶</span>\n                  ' + label,
+    '<' + icon + ' aria-hidden="true" size={16} />' + label + '<ChevronRight aria-hidden="true" className="studio-about-chevron" size={15} />');
+}

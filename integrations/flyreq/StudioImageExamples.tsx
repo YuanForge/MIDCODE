@@ -3,8 +3,8 @@ import { useI18n } from '@/components/LanguageProvider';
 
 const examples = [
   { src: 'forest-cabin.webp', zh: '林间小屋', en: 'Forest cabin' },
-  { src: 'showcase/1.webp', zh: '山谷溪流', en: 'Mountain valley' },
-  { src: 'showcase/2.webp', zh: '田野列车', en: 'Country railway' },
+  { src: 'image-examples/alpine-sunset.webp', zh: '湖畔日落', en: 'Alpine sunset' },
+  { src: 'image-examples/mountain-lake.webp', zh: '雪山湖泊', en: 'Mountain lake' },
 ];
 
 export function StudioImageExamples() {
