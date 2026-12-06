@@ -152,3 +152,22 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   .studio-history{margin-top:1.5vh}
   .studio-history h2{font-size:clamp(18px,1.5vw,25px)}
 }
+@media(min-width:1024px){
+[data-studio-inspector] > div:has(#video-generation-prompt){gap:0;overflow:visible}
+[data-studio-inspector] #video-generation-prompt{height:22.9vh;font-size:clamp(16px,1.28vw,22px);line-height:1.65}
+[data-studio-inspector] div:has(>div>div>label[for=image-reference-input]){position:relative}
+[data-studio-inspector] div:has(>div>div>label[for=image-reference-input])>button{position:absolute;right:0;top:100%;min-height:0;line-height:1.15;padding:0}
+[data-studio-inspector] .studio-quick-params{margin-top:1.5vh}
+[data-studio-inspector] .sticky{margin-top:auto!important;flex-shrink:0}
+[data-studio-inspector] div:has(>div>label[for=image-reference-input]){margin-top:.4vh}
+[data-studio-inspector] div:has(>#video-generation-params-content){padding-top:.65vh}
+[data-studio-inspector] .studio-advanced{margin-top:3px}
+.studio-filmstrip{padding-top:.8rem}
+.studio-topbar a{font-size:clamp(14px,1.04vw,18px);border-color:#3b656e}
+}
+@media(min-width:1024px){
+[data-midcode-video] > [data-studio-inspector]{padding-right:1.1vw;padding-bottom:2.45vh}
+[data-studio-inspector] > div:has(#video-generation-prompt){margin-top:.65rem}
+.studio-topbar button{padding-inline:1.25em;font-weight:550}
+.studio-topbar strong:before{font-family:system-ui;font-style:italic;letter-spacing:-.12em}
+}
