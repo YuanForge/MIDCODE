@@ -269,7 +269,17 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
 @media (min-width:1280px) {
   [data-studio-page=image-generation] #generation-params-content { row-gap: 6px; margin-top: 8px; }
   [data-studio-page=image-generation] div:has(> #generation-params-content) { padding-block: 8px; }
-  [data-studio-page=image-generation] #generation-params-content .space-y-1\.5:has([aria-label="生成数量"]) { display:flex; align-items:center; justify-content:space-between; }
+  [data-studio-page=image-generation] #generation-params-content > .space-y-1\.5,
+  [data-studio-page=image-generation] #generation-params-content > .grid:last-child > :only-child {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(52px, 19%) minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+  }
+  [data-studio-page=image-generation] #generation-params-content > .space-y-1\.5 > *,
+  [data-studio-page=image-generation] #generation-params-content > .grid:last-child > :only-child > * { margin-block: 0; }
+  [data-studio-page=image-generation] #generation-params-content > .space-y-1\.5 > .justify-between { flex-wrap: wrap; }
 }
 [data-studio-viewer] { background: #121a20; }
 [data-studio-viewer] > .absolute.z-20 { --foreground: white; --muted-foreground: #e1e9eb; --border: #fff3; --accent: #ffffff21; color: white; background: rgb(22 32 39 / 78%); backdrop-filter: blur(18px); }
