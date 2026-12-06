@@ -814,3 +814,10 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   display:flex;
   opacity:1;
 }
+.studio-more-arrow { fill:var(--popover); }
+.studio-more-popup { overflow:visible; }
+.studio-more-scroll { max-height:var(--radix-popover-content-available-height); overflow-y:auto; border-radius:inherit; }
+@media (min-width:1100px) {
+  .studio-shell .studio-topbar .studio-more-trigger { min-width:clamp(85px,7.68vw,118px); min-height:clamp(42px,5.86vh,60px); justify-content:center; }
+  .studio-more-popup footer > button { height:clamp(46px,5.85vh,60px); border:1px solid var(--border); border-radius:10px; }
+}

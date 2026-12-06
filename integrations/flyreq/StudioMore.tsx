@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Bot, ChevronDown, Film, Grid2X2, Images, LibraryBig, ScanSearch, Settings, Wallpaper } from 'lucide-react';
+import { Box, ChevronDown, Dices, Grid2X2, Image, SquarePlay, Settings, Wallpaper } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Arrow } from '@radix-ui/react-popover';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { useI18n } from '@/components/LanguageProvider';
@@ -18,16 +19,18 @@ export function StudioMore({ selectTab, openPhoto, openWallpaper, openGallery, o
   const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
   const groups = [
-    [{ label: t('tabs.reversePrompt'), icon: ScanSearch, run: () => selectTab('reverse-prompt') },
-     { label: t('tabs.gif'), icon: Film, run: () => selectTab('gif') }],
-    [{ label: t('tabs.agent'), icon: Bot, run: () => selectTab('agent') },
-     { label: t('toolbar.randomPhoto'), icon: Images, run: openPhoto }],
-    [...(openGallery ? [{ label: t('tabs.promptGallery'), icon: LibraryBig, run: openGallery }] : []),
+    [{ label: t('tabs.reversePrompt'), icon: Image, run: () => selectTab('reverse-prompt') },
+     { label: t('tabs.gif'), icon: SquarePlay, run: () => selectTab('gif') }],
+    [{ label: t('tabs.agent'), icon: Box, run: () => selectTab('agent') },
+     { label: locale === 'en' ? 'Random image' : '随机图片', icon: Dices, run: openPhoto }],
+    [...(openGallery ? [{ label: t('tabs.promptGallery'), icon: Grid2X2, run: openGallery }] : []),
      { label: t('common.settings'), icon: Settings, run: openSettings }],
   ];
   return <Popover open={open} onOpenChange={setOpen}>
     <PopoverTrigger className="studio-more-trigger"><Grid2X2 className="studio-nav-icon" aria-hidden="true" />{locale === 'en' ? 'More' : '更多'} <ChevronDown size={14}/></PopoverTrigger>
-    <PopoverContent align="center" sideOffset={7} collisionPadding={12} className="studio-more-popup" aria-label={locale === 'en' ? 'More tools' : '更多工具'}>
+    <PopoverContent align="center" sideOffset={10} collisionPadding={12} className="studio-more-popup" aria-label={locale === 'en' ? 'More tools' : '更多工具'}>
+      <Arrow width={24} height={12} className="studio-more-arrow" />
+      <div className="studio-more-scroll">
       {groups.map(items => <div className="studio-more-group" key={items[0].label}>{items.map(({ label, icon: Icon, run }) =>
         <div className="studio-more-row" key={label}>
           <button type="button" onClick={() => {setOpen(false); run();}}><Icon size={16}/>{label}</button>
@@ -36,6 +39,7 @@ export function StudioMore({ selectTab, openPhoto, openWallpaper, openGallery, o
         </div>
       )}</div>)}
       <footer><LanguageToggle/><ThemeToggle/><small>{queue}</small></footer>
+      </div>
     </PopoverContent>
   </Popover>;
 }
