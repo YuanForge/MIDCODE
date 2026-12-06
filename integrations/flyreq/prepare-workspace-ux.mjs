@@ -237,6 +237,10 @@ await replace(reverseFile, '<Square className="w-4 h-4" />\n                  </
 await replace(reverseFile, '<ArrowUp className="w-5 h-5" />}', '<ArrowUp className="w-5 h-5" />}<span>开始反推</span>');
 await replace(reverseFile, '<div className="flex min-h-60 flex-col', '<div className="studio-reverse-empty flex min-h-60 flex-col');
 await replace(reverseFile, "<div\n        className={cn(\n          'whitespace-pre-wrap", "<div\n        tabIndex={inline ? undefined : 0}\n        role={inline ? undefined : 'region'}\n        aria-label={inline ? undefined : title}\n        className={cn(\n          'whitespace-pre-wrap");
+const reverseSource = await fs.readFile(resolve(root, reverseFile), 'utf8');
+const reverseAttachment = reverseSource.match(/<div className="px-4 pb-2">\s*<AttachmentChips[\s\S]*?\/>\s*<\/div>/)?.[0];
+if (!reverseAttachment) throw Error('Missing reverse image actions');
+await replace(reverseFile, reverseAttachment, `<details className="studio-reverse-image-actions"><summary aria-label="参考图操作" title="参考图操作">•••</summary>${reverseAttachment}</details>`);
 await replace(reverseFile, "<div className={cn(!inline && 'rounded-xl", "<div data-reverse-result={inline ? undefined : ''} className={cn(!inline && 'rounded-xl");
 await replace(reverseFile, "{copied ? '已复制' : '复制'}", "{copied ? '已复制' : '复制结果'}");
 await replace(reverseFile, '<ScanSearch className="h-7 w-7 text-muted-foreground" />', '<h2 className="studio-reverse-heading"><ScanSearch size={18} />反推结果</h2>');

@@ -847,3 +847,10 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   [data-reverse-result] button[title="复制全文"] { height:5.4vh; padding-inline:1.4vw; border:1px solid var(--border); border-radius:12px; }
   [data-reverse-result] > .whitespace-pre-wrap { flex:1; min-height:0; overflow-y:auto; overflow-wrap:anywhere; padding:1.1vh 1.35vw; font-size:clamp(17px,1.35vw,24px); line-height:1.75; border-radius:14px; }
 }
+.studio-reverse-image-actions summary { cursor:pointer; list-style:none; padding:5px 10px; }
+@media (min-width:1280px) {
+  .studio-reverse-input { position:relative; min-height:78.5vh; }
+  .studio-reverse-image-actions { position:absolute; top:clamp(18px,2.75vh,30px); right:1.45vw; z-index:3; }
+  .studio-reverse-image-actions summary { border-radius:8px; text-align:right; }
+  .studio-reverse-image-actions[open] { background:var(--card); border:1px solid var(--border); border-radius:12px; box-shadow:var(--studio-shadow); }
+}
