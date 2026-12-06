@@ -125,4 +125,18 @@ await replace(shellFile, '<button type="button" aria-expanded={mobileNavigationO
                 openWallpaper={() => headerRef.current?.openRandomImage(MONO_RANDOM_URL, t('toolbar.randomMono'))}
                 openGallery={galleryConfig.mode !== '3' ? promptGallery.handlePromptGalleryEntry : undefined}
                 openSettings={() => setSettingsOpen(true)}
-                queue={queueStatus ? t('queue.capacity', {pending: queueStatus.queuedCount ?? 0, max: queueStatus.maxQueueSize ?? 0}) : t('queue.unknown')} />`);
+                queue={queueStatus ? t('queue.capacity', {count: queueStatus.queuedCount ?? 0, max: queueStatus.maxQueueSize ?? 0}) : t('queue.unknown')} />`);
+
+for (const page of ['image-generation', 'video-generation', 'canvas', 'assets', 'reverse-prompt', 'gif', 'prompt-gallery']) {
+  await replace(shellFile, '<TabsContent value="' + page + '"', '<TabsContent data-studio-page="' + page + '" value="' + page + '"');
+}
+await replace(shellFile, '                value="agent"','                data-studio-page="agent" value="agent"');
+await fs.copyFile(new URL('./forest-cabin.webp', import.meta.url), resolve(root, 'frontend/public/forest-cabin.webp'));
+const historyFile = 'frontend/src/components/workspace/results/HistoryJobList.tsx';
+await replace(historyFile, "import { CompletedJobCard }", "import { StudioImageExamples } from '@/components/StudioImageExamples';\nimport { CompletedJobCard }");
+await fs.copyFile(new URL('./StudioImageExamples.tsx', import.meta.url), resolve(root, 'frontend/src/components/StudioImageExamples.tsx'));
+await replace(historyFile, '{active && jobs.length === 0 ? (', '{active && !hasAnyJobs && jobs.length === 0 && singleColumn && largeThumbnail ? <StudioImageExamples /> : active && jobs.length === 0 ? (');
+const settingsFile = 'frontend/src/components/SettingsModal.tsx';
+await replace(settingsFile, '<DialogContent className="flex max-h-[92vh]', '<DialogContent data-studio-settings="" className="flex max-h-[92vh]');
+await replace(settingsFile, 'v{platformVersion}', "v{platformVersion.replace(/^v/i, '')}");
+await replace('frontend/src/components/workspace/WorkspaceHeader.tsx', 'className="fixed inset-0 z-[9999] select-none', 'data-studio-viewer="" className="fixed inset-0 z-[9999] select-none');
