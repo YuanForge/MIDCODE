@@ -463,3 +463,17 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   .studio-gif-editor .min-h-0:has(textarea) { display: grid; grid-template-columns: minmax(145px,.28fr) 1fr; align-items: center; }
   .studio-gif-editor textarea { min-height: 66px; }
 }
+
+.studio-gif-player { display: grid; gap: 12px; }
+.studio-gif-screen { aspect-ratio: 1; overflow: hidden; border-radius: 12px; display: grid; place-items: center; }
+.studio-gif-cell { position: relative; width: 100%; aspect-ratio: 1; overflow: hidden; }
+.studio-gif-cell.example { width: 149.4%; aspect-ratio: 248/166; }
+.studio-gif-cell img { position: absolute; max-width: none; width: 400%; height: 300%; }
+.studio-gif-transport { display: flex; gap: 12px; align-items: center; }
+.studio-gif-transport button { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--border); }
+.studio-gif-transport input { flex: 1; min-width: 0; accent-color: var(--primary); }
+.studio-gif-transport output { min-width: 52px; text-align: end; font-variant-numeric: tabular-nums; }
+.studio-gif-download { display: block; padding: 12px; text-align: center; border-radius: 10px; background: var(--primary); color: var(--primary-foreground); }
+@media (min-width: 1400px) {
+  [data-studio-page=gif] > div > .grid { grid-template-columns: minmax(0,1fr) clamp(320px,20.65vw,420px); }
+}

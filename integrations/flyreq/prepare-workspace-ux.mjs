@@ -248,3 +248,9 @@ await fs.copyFile(new URL('./StudioGifFrames.tsx', import.meta.url), resolve(roo
 await replace(gifWorkspace, "import { GifReviewPanel }", "import { StudioGifFrames } from '@/components/gif/StudioGifFrames';\nimport { GifReviewPanel }");
 await replace(gifWorkspace, '        <GifParametersPanel', '        <div className="studio-gif-editor">\n        <GifParametersPanel');
 await replace(gifWorkspace, '        <GifReviewPanel', '        <StudioGifFrames gridUrl={workflow.gridImageUrl} />\n        </div>\n        <GifReviewPanel');
+
+const gifReview = 'frontend/src/components/gif/GifReviewPanel.tsx';
+await fs.copyFile(new URL('./StudioGifPlayer.tsx', import.meta.url), resolve(root, 'frontend/src/components/gif/StudioGifPlayer.tsx'));
+await replace(gifReview, "import { Slider }", "import { StudioGifPlayer } from './StudioGifPlayer';\nimport { Slider }");
+await replace(gifReview, "{props.status === 'idle' && (", "{(props.status === 'idle' || props.gridImageUrl) && <StudioGifPlayer key={props.gridImageUrl ?? 'sample'} gridUrl={props.gridImageUrl} delay={props.gridImageUrl ? props.frameDelayMs : 100} />}\n      {props.status === 'idle' && (");
+await replace(gifReview, 'flex min-h-64 flex-col items-center justify-center text-center', 'mt-3 flex flex-col items-center text-center');
