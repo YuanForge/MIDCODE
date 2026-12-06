@@ -54,3 +54,38 @@ await replace('frontend/src/components/workspace/WorkspaceModeTabs.tsx',
 const theme = await readFile(new URL('./workspace-theme.css', import.meta.url), 'utf8');
 const stylesheet = resolve(root, 'frontend/src/app/globals.css');
 await writeFile(stylesheet, (await readFile(stylesheet, 'utf8')) + '\n' + theme);
+const shellFile = 'frontend/src/components/workspace/WorkspaceShell.tsx';
+const videoFile = 'frontend/src/components/VideoGenerationWorkspace.tsx';
+await replace(shellFile, 'className="relative min-h-0 flex-1 gap-3 lg:flex-row"', 'className="studio-shell relative min-h-0 flex-1 gap-3"');
+await replace(shellFile, '<WorkspaceModeTabs', `<nav className="studio-topbar" aria-label={t('navigation.menu')}>
+              <strong>MIDCODE Studio</strong>
+              {(['image-generation','video-generation','canvas','assets'] as const).map((value, i) =>
+                <button type="button" key={value} aria-pressed={activeTab === value} onClick={() => setActiveTab(value)}>
+                  {t((['tabs.imageGeneration','tabs.videoGeneration','tabs.canvas','tabs.assets'] as const)[i])}
+                </button>
+              )}
+              <button type="button" aria-expanded={mobileNavigationOpen} onClick={() => setMobileNavigationOpen(!mobileNavigationOpen)}>{locale === 'en' ? 'More' : '更多'} ⌄</button>
+              <a href="/dashboard">← {locale === 'en' ? 'Return to MIDCODE' : '返回 MIDCODE 工作台'}</a>
+            </nav>
+            <WorkspaceModeTabs`);
+await replace('frontend/src/components/workspace/WorkspaceModeTabs.tsx', "<div className={cn('fixed inset-0", "<div data-studio-drawer={mobileOpen ? 'open' : 'closed'} className={cn('fixed inset-0");
+await replace(videoFile, '  const [jobs, setJobs]', '  const [previewId, setPreviewId] = useState<string>();\n  const [jobs, setJobs]');
+await replace(videoFile, '  const invalidateVideoBlobCache', '  const previewJob = jobs.find(job => job.id === previewId) ?? jobs[0];\n  const invalidateVideoBlobCache');
+await replace(videoFile, "<section className={cn('space-y-4'", `<h1 className="studio-video-title">{t('tabs.videoGeneration')}</h1>
+      <section data-studio-inspector className={cn('space-y-4'`);
+await replace(videoFile, "{t('video.title')}</h2>", "{locale === 'en' ? 'Generation settings' : '生成设置'}</h2>");
+await replace(videoFile, "<section className={cn('min-h-80", "<section data-studio-screen className={cn('min-h-80");
+await replace(videoFile, '<div className="mb-4 flex items-center justify-between"><h2', '<div className="sr-only"><h2');
+await replace(videoFile, '<div className="flex min-h-64 items-center justify-center text-sm text-muted-foreground">{t(\'video.emptyHistory\')}</div>', `<div className="studio-empty-preview"><span>{t('video.emptyHistory')}</span></div>`);
+await replace(videoFile, 'jobs.map(job => (\n          <article', '(previewJob ? [previewJob] : []).map(job => (\n          <article');
+await replace(videoFile, '        ))}</div>}\n      </section>', `        ))}</div>}
+        {jobs.length > 0 && <div className="studio-history">
+          <h2>{locale === 'en' ? 'Task history' : '任务记录'}</h2>
+          <div className="studio-filmstrip">{jobs.map(job => <button type="button" key={job.id}
+            aria-pressed={previewJob?.id === job.id} onClick={() => setPreviewId(job.id)}>
+            {job.videoUrl && job.status === 'completed' && <video muted playsInline preload="metadata" src={job.videoUrl} />}
+            <span>{job.prompt || job.id}</span>
+          </button>)}</div>
+        </div>}
+      </section>`);
+await import('node:fs/promises').then(fs => fs.copyFile(new URL('./studio-preview.webp', import.meta.url), resolve(root, 'frontend/public/studio-preview.webp')));
