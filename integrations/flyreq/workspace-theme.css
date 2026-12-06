@@ -665,7 +665,7 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   .studio-assets-layout [data-bulk-action]:disabled { display:none; }
   .studio-assets-layout .studio-media-grid { grid-template-columns:repeat(5,minmax(0,1fr)); gap:clamp(12px,1.05vw,20px); }
   .studio-media-grid > div { min-width:0; aspect-ratio:1.48; border-radius:12px; }
-  .studio-media-grid > div > button, .studio-media-grid > div > div:first-of-type:has(>button[aria-label]), .studio-media-grid button[aria-label]:has(img,.studio-media-kind,video) { width:100%; height:100%; aspect-ratio:auto; }
+  .studio-media-grid > div > button:not(.studio-asset-favorite), .studio-media-grid > div > div:first-of-type:has(>button[aria-label]), .studio-media-grid button[aria-label]:has(img,.studio-media-kind,video) { width:100%; height:100%; aspect-ratio:auto; }
   .studio-media-grid .studio-media-kind { display:block; position:absolute; bottom:10px; right:10px; padding:5px; width:30px; height:30px; border-radius:7px; color:white; background:#16232c99; }
   .studio-media-grid > div > div.flex:has(button[title]) { position:absolute; inset:auto 0 0; padding:8px; min-height:0; max-height:75%; overflow:auto; background:var(--card); }
   .studio-media-grid > div > div.flex:has(button[title]) .mt-2:empty { display:none; }
@@ -696,4 +696,10 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   .studio-assets-layout input[placeholder], .studio-assets-layout button[aria-haspopup] { min-height:clamp(34px,5.72vh,54px); }
   .studio-assets-layout > section > div:has(input[placeholder]) .relative.flex-1 { max-width:28.2vw; }
   .studio-assets-layout > section > div:has(input[placeholder]) .h-7 { margin-inline-start:auto; }
+}
+.studio-asset-favorite { position:absolute; z-index:10; top:8px; right:8px; padding:5px; border-radius:8px; background:#17252f99; color:#fff; }
+.studio-asset-favorite[aria-pressed=true] { color:#ffdf7c; }
+@media (hover:hover) {
+  .studio-asset-favorite[aria-pressed=false] { opacity:0; }
+  :hover > .studio-asset-favorite, :focus-within > .studio-asset-favorite { opacity:1; }
 }
