@@ -526,3 +526,12 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   [data-agent-role=assistant] .group:only-child:has(img.object-cover) { width: min(720px,48vw); height: auto; border-radius: 22px; }
   [data-agent-role=assistant] .group:only-child img.object-cover { height: auto; max-height: 46vh; object-fit: contain; }
 }
+
+@media (min-width: 1400px) and (min-height: 800px) {
+  [data-studio-page=video-generation] [data-midcode-video] {
+    grid-template-columns: minmax(0,1.95fr) minmax(340px,1fr);
+  }
+  [data-midcode-video] .studio-video-title { height: 60px; padding-top: 12px; }
+  [data-midcode-video] > [data-studio-screen] { padding-top: 16px; }
+  [data-studio-inspector] #video-generation-prompt { height: clamp(190px,23vh,250px); }
+}
