@@ -590,7 +590,16 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
 
 @media (min-width: 1400px) and (min-height: 800px) {
   [data-studio-page=video-generation] [data-midcode-video] {
-    grid-template-columns: minmax(0,1.95fr) minmax(340px,1fr);
+    grid-template-columns: minmax(0,1.905fr) minmax(340px,1fr);
+  }
+  .studio-shell [data-studio-page=video-generation] {
+    padding-inline-start:1.32vw;
+    padding-inline-end:.92vw;
+  }
+  [data-midcode-video] > [data-studio-inspector] {
+    align-self:stretch;
+    min-height:0;
+    overflow-y:auto;
   }
   [data-midcode-video] .studio-video-title { height: 60px; padding-top: 12px; }
   [data-midcode-video] > [data-studio-screen] { padding-top: 16px; }
