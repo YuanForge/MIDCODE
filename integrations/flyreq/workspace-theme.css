@@ -805,3 +805,12 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   .studio-reference-attachments { flex:none; }
   .studio-reference-attachments > div { flex-wrap:nowrap; padding:4px; }
 }
+.studio-reference-attachments .group > .pointer-events-none:has(button) {
+  inset:auto 0 0;
+  height:32px;
+  border-radius:0 0 12px 12px;
+}
+.studio-reference-attachments .group:focus-within > .pointer-events-none:has(button) {
+  display:flex;
+  opacity:1;
+}
