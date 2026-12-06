@@ -229,3 +229,16 @@ await replace(canvasList, '      {!mounted || !hydrated ? (', `      <div classN
 await replace(canvasList, '      <Dialog open={Boolean(deleteId)}', '      </div>\n      <Dialog open={Boolean(deleteId)}');
 await replace(canvasList, '<CanvasThumbnail nodes={project.nodes} />', '<CanvasThumbnail nodes={project.nodes} connections={project.connections} />');
 await fs.copyFile(new URL('./CanvasThumbnail.tsx', import.meta.url), resolve(root, canvasRoot + 'components/canvas-thumbnail.tsx'));
+
+const galleryFile = 'frontend/src/components/PromptGallery.tsx';
+await fs.copyFile(new URL('./StudioGalleryExamples.ts', import.meta.url), resolve(root, 'frontend/src/lib/studio-gallery-examples.ts'));
+await replace(galleryFile, "import { Badge } from '@/components/ui/badge';", "import { studioGalleryExamples } from '@/lib/studio-gallery-examples';");
+await replace(galleryFile, 'useState<PromptWithKey[]>([])', 'useState<PromptWithKey[]>(studioGalleryExamples)');
+await replace(galleryFile, 'setAllPrompts(result.prompts);', 'setAllPrompts([...studioGalleryExamples, ...result.prompts]);');
+await replace(galleryFile, 'if (loading) {', 'if (loading && !allPrompts.length) {');
+await replace(galleryFile, 'if (error) {', 'if (error && !allPrompts.length) {');
+await replace(galleryFile, '<Badge\n                key={category}', '<button type="button"\n                key={category}');
+await replace(galleryFile, "variant={selectedCategory === category ? 'default' : 'secondary'}", 'aria-pressed={selectedCategory === category}');
+await replace(galleryFile, 'className="cursor-pointer px-3 py-1 transition-colors hover:bg-primary/80"', 'className="studio-gallery-category"');
+await replace(galleryFile, '</Badge>', '</button>');
+await replace(galleryFile, '<div className={`grid grid-cols-1 gap-4', '<div className={`studio-gallery-grid grid grid-cols-1 gap-4');

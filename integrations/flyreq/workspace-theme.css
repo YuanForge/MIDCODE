@@ -442,3 +442,11 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
 @media (max-height:700px) and (min-width:1024px) {
   [data-studio-canvas-tools] { max-height:calc(100% - 84px); overflow-y:auto; }
 }
+.studio-gallery-category { padding:5px 14px; border-radius:8px; color:var(--muted-foreground); font-size:14px; }
+.studio-gallery-category:is(:hover,:focus-visible), .studio-gallery-category[aria-pressed=true] { color:var(--primary); background:var(--sidebar-accent); }
+@media(min-width:1024px) {
+  [data-studio-page=prompt-gallery] input { max-width:none; min-height:44px; border-radius:12px; }
+  .studio-gallery-grid { grid-template-columns:repeat(4,minmax(0,1fr)); gap:18px; }
+  .studio-gallery-grid > div { border-radius:14px; }
+  .studio-gallery-grid .aspect-square { aspect-ratio:1.55; }
+}
