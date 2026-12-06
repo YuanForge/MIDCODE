@@ -253,6 +253,8 @@ const checkboxAnchor = '<label className="absolute left-2 top-2';
 if (assetCardSource.split(checkboxAnchor).length !== 4) throw Error('Unexpected asset cards');
 await fs.writeFile(resolve(root, assetsFile), assetCardSource.replaceAll(checkboxAnchor, '{favoriteButton}\n                  ' + checkboxAnchor));
 await replace(assetsFile, 'await deleteAsset(deleteTarget.id);', "if (deleteTarget.archived) await deleteAsset(deleteTarget.id);\n      else await changeAssetLibraryState([deleteTarget.id], 'archive');");
+await replace(assetsFile, "dispatchImageActionToast(t('assets.deletedSingle'),", "dispatchImageActionToast(deleteTarget.archived ? t('assets.deletedSingle') : '已移入回收站',");
+await replace(assetsFile, "dispatchImageActionToast(t('assets.deleted', { count: deletedCount }),", "dispatchImageActionToast(collection === 'trash' ? t('assets.deleted', { count: deletedCount }) : '已将 ' + deletedCount + ' 项素材移入回收站',");
 await replace(assetsFile, `      for (const asset of assets) {
         if (!idsToDelete.has(asset.id)) continue;
         await deleteAsset(asset.id);
