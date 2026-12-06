@@ -450,3 +450,16 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   .studio-gallery-grid > div { border-radius:14px; }
   .studio-gallery-grid .aspect-square { aspect-ratio:1.55; }
 }
+
+.studio-gif-editor { min-width: 0; }
+.studio-gif-frames { padding: 14px; margin-top: 12px; background: var(--studio-panel); border-radius: 14px; }
+.studio-gif-frames figcaption { font-size: 13px; margin-bottom: 8px; }
+.studio-gif-frames ol { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; }
+.studio-gif-frames li { position: relative; overflow: hidden; border-radius: 8px; }
+.studio-gif-frames img { position: absolute; width: 400%; height: 300%; max-width: none; }
+@media (min-width: 1024px) {
+  [data-studio-page=gif] > div > .grid { grid-template-columns: minmax(0,3.05fr) minmax(300px,1fr); align-items: start; }
+  .studio-gif-editor > div { height: auto; }
+  .studio-gif-editor .min-h-0:has(textarea) { display: grid; grid-template-columns: minmax(145px,.28fr) 1fr; align-items: center; }
+  .studio-gif-editor textarea { min-height: 66px; }
+}

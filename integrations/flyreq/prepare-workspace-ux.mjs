@@ -242,3 +242,9 @@ await replace(galleryFile, "variant={selectedCategory === category ? 'default' :
 await replace(galleryFile, 'className="cursor-pointer px-3 py-1 transition-colors hover:bg-primary/80"', 'className="studio-gallery-category"');
 await replace(galleryFile, '</Badge>', '</button>');
 await replace(galleryFile, '<div className={`grid grid-cols-1 gap-4', '<div className={`studio-gallery-grid grid grid-cols-1 gap-4');
+
+const gifWorkspace = 'frontend/src/components/GifGenerationWorkspace.tsx';
+await fs.copyFile(new URL('./StudioGifFrames.tsx', import.meta.url), resolve(root, 'frontend/src/components/gif/StudioGifFrames.tsx'));
+await replace(gifWorkspace, "import { GifReviewPanel }", "import { StudioGifFrames } from '@/components/gif/StudioGifFrames';\nimport { GifReviewPanel }");
+await replace(gifWorkspace, '        <GifParametersPanel', '        <div className="studio-gif-editor">\n        <GifParametersPanel');
+await replace(gifWorkspace, '        <GifReviewPanel', '        <StudioGifFrames gridUrl={workflow.gridImageUrl} />\n        </div>\n        <GifReviewPanel');
