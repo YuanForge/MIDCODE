@@ -118,3 +118,11 @@ await replace(videoFile, '<div className="space-y-3 p-3">\n              {job.ba
 await replace(videoFile, '            </div>\n          </article>', '            </div></details>\n          </article>');
 await replace(videoFile, '<PromptSubmissionShortcutMenu value={submissionShortcut}', '<details className="studio-tools"><summary aria-label={locale === \'en\' ? \'Prompt tools\' : \'提示词工具\'}>•••</summary><div><PromptSubmissionShortcutMenu value={submissionShortcut}');
 await replace(videoFile, '<Button type="button" size="icon" onClick={() => void handleSubmit()}', '</div></details><Button type="button" size="icon" onClick={() => void handleSubmit()}');
+await fs.copyFile(new URL('./StudioMore.tsx', import.meta.url), resolve(root, 'frontend/src/components/StudioMore.tsx'));
+await replace(shellFile, "import { Tabs, TabsContent }", "import { StudioMore } from '@/components/StudioMore';\nimport { PHOTO_RANDOM_URL, MONO_RANDOM_URL } from '@/lib/constants';\nimport { Tabs, TabsContent }");
+await replace(shellFile, '<button type="button" aria-expanded={mobileNavigationOpen} onClick={() => setMobileNavigationOpen(!mobileNavigationOpen)}>{locale === \'en\' ? \'More\' : \'更多\'} ⌄</button>',
+  `<StudioMore selectTab={setActiveTab} openPhoto={() => headerRef.current?.openRandomImage(PHOTO_RANDOM_URL, t('toolbar.randomPhoto'))}
+                openWallpaper={() => headerRef.current?.openRandomImage(MONO_RANDOM_URL, t('toolbar.randomMono'))}
+                openGallery={galleryConfig.mode !== '3' ? promptGallery.handlePromptGalleryEntry : undefined}
+                openSettings={() => setSettingsOpen(true)}
+                queue={queueStatus ? t('queue.capacity', {pending: queueStatus.queuedCount ?? 0, max: queueStatus.maxQueueSize ?? 0}) : t('queue.unknown')} />`);

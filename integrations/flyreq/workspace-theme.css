@@ -171,3 +171,28 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
 .studio-topbar button{padding-inline:1.25em;font-weight:550}
 .studio-topbar strong:before{font-family:system-ui;font-style:italic;letter-spacing:-.12em}
 }
+.studio-more-trigger{display:inline-flex;align-items:center;gap:5px}
+.studio-more-trigger[data-state=open]{background:var(--muted)}
+.studio-more-popup{width:216px;padding:5px;border-radius:13px;border:1px solid var(--border);background:color-mix(in srgb,var(--popover) 94%,transparent);backdrop-filter:blur(20px);box-shadow:0 12px 32px #142f4626,0 2px 6px #142f4614}
+.studio-more-group{padding:3px 0;border-bottom:1px solid var(--border)}
+.studio-more-group button{display:flex;align-items:center;gap:10px;width:100%;height:32px;padding-inline:10px;border-radius:7px;font-size:13px;text-align:left}
+.studio-more-group button:is(:hover,:focus-visible){background:var(--sidebar-accent);color:var(--foreground)}
+.studio-more-popup footer{display:flex;align-items:center;gap:4px;padding:4px 5px 0;color:var(--muted-foreground)}
+.studio-more-popup footer span{margin-right:auto;font-size:11px}
+@media(min-width:1024px){
+  .studio-topbar{height:54px;min-height:54px}
+  .studio-topbar strong{font-size:17px;flex-basis:clamp(180px,21vw,340px)}
+  .studio-topbar button,.studio-topbar a{font-size:14px;padding:7px 13px;font-weight:550}
+  .studio-video-title{font-size:30px;height:36px}
+  [data-midcode-video]{grid-template-columns:minmax(0,1fr) minmax(345px,39%);width:100%;max-width:1536px;margin-inline:auto}
+  [data-studio-inspector] h2,.studio-history h2{font-size:18px}
+  [data-studio-inspector] #video-generation-prompt{height:clamp(100px,14vh,136px);min-height:90px;font-size:15px}
+  [data-studio-inspector] div:has(>div>label[for=image-reference-input]){min-height:42px}
+  #video-generation-params-content [aria-haspopup=listbox],.studio-quick-params select{height:36px;min-height:36px;font-size:14px}
+  [data-studio-inspector] .sticky>button:last-child{height:42px;font-size:15px}
+  .studio-shell [role=tabpanel]:has(#image-generation-prompt){width:100%;max-width:1536px;margin-inline:auto}
+  .studio-shell #image-generation-prompt{height:110px;min-height:110px;max-height:160px;font-size:14px}
+  .studio-shell div:has(>input[type=file])+button:has(svg.lucide-image-plus),.studio-shell div.border-dashed:has(>input[type=file]){padding-block:7px}
+  .studio-shell div.border-dashed:has(>input[type=file]) svg{width:18px;height:18px}
+  .studio-shell [role=tabpanel]:has(#image-generation-prompt)>div{grid-template-columns:minmax(380px,.78fr) minmax(0,1.3fr)}
+}
