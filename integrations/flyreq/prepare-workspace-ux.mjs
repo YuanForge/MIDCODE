@@ -213,3 +213,17 @@ await replace(assetsFile, "  const selectedKindLabel = selectedKind === 'video' 
   const selectedKindLabel = (assetKinds.find(option => option.kind === selectedKind) ?? assetKinds[0]).label;`);
 await replace(assetsFile, "{['', 'image', 'video', 'audio', 'text'].map(kind => (", "{assetKinds.map(({ kind, label }) => (");
 await replace(assetsFile, "{kind === '' ? t('assets.allTypes') : kind === 'image' ? t('assets.image') : kind === 'video' ? t('assets.video') : kind === 'audio' ? t('assets.audio') : t('assets.prompt')}", '{label}');
+
+const canvasRoot = 'frontend/src/components/canvas/';
+await replace(canvasRoot + 'components/canvas-toolbar.tsx', '      data-canvas-no-zoom', '      data-studio-canvas-tools="" data-canvas-no-zoom');
+await replace(canvasRoot + 'components/canvas-zoom-controls.tsx', 'className="absolute bottom-5 left-5 z-50"', 'data-studio-canvas-zoom="" className="absolute bottom-5 left-5 z-50"');
+await replace(canvasRoot + 'components/canvas-mini-map.tsx', 'className="absolute bottom-24 left-6 z-50', 'data-studio-canvas-map="" className="absolute bottom-24 left-6 z-50');
+const canvasList = canvasRoot + 'CanvasWorkspace.tsx';
+await replace(canvasList, '<div className="space-y-4">\n      <div className="flex flex-wrap', '<div className="studio-canvas-list space-y-4">\n      <div className="flex flex-wrap');
+await replace(canvasList, '      {!mounted || !hydrated ? (', `      <div className="studio-canvas-library">
+      <nav className="studio-canvas-order" aria-label="画布排序">
+        {SORT_OPTIONS.map(option => <button type="button" key={option.value} aria-pressed={option.value === sortMode} onClick={() => setSortMode(option.value)}>
+          {option.label}</button>)}
+      </nav>
+      {!mounted || !hydrated ? (`);
+await replace(canvasList, '      <Dialog open={Boolean(deleteId)}', '      </div>\n      <Dialog open={Boolean(deleteId)}');

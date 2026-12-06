@@ -422,3 +422,23 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   .studio-asset-types button:hover { background:var(--muted); }
   .studio-assets-layout > section { padding:18px; background:var(--studio-panel); border-radius:16px; }
 }
+
+.studio-canvas-order { display:none; }
+@media (min-width:1024px) {
+  .studio-canvas-library { display:grid; grid-template-columns:clamp(150px,15%,235px) minmax(0,1fr); gap:18px; align-items:start; }
+  .studio-canvas-order { display:grid; align-content:start; gap:4px; padding:12px; background:var(--studio-panel); border-radius:14px; }
+  .studio-canvas-order button { text-align:start; border-radius:8px; padding:9px 12px; font-size:14px; }
+  .studio-canvas-order [aria-pressed=true] { color:var(--primary); background:var(--sidebar-accent); font-weight:600; }
+  .studio-canvas-list > div:first-child { padding:10px 0 16px; }
+  .studio-canvas-list > div:first-child [role=combobox] { display:none; }
+  [data-studio-page=canvas] .studio-canvas-library .grid:has(button[aria-label="打开画布"]) { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  [data-studio-canvas-tools] { left:14px; top:68px; translate:none; flex-direction:column; padding:6px; border-radius:12px; }
+  [data-studio-canvas-tools] > .w-px { width:80%; height:1px; margin:1px auto; }
+  [data-studio-canvas-zoom],[data-studio-canvas-map] { left:auto; right:18px; }
+}
+@media (min-width:1024px) and (max-width:1350px) {
+  [data-studio-page=canvas] .studio-canvas-library .grid:has(button[aria-label="打开画布"]) { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@media (max-height:700px) and (min-width:1024px) {
+  [data-studio-canvas-tools] { max-height:calc(100% - 84px); overflow-y:auto; }
+}
