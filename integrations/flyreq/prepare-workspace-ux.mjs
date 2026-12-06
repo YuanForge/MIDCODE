@@ -56,14 +56,17 @@ const stylesheet = resolve(root, 'frontend/src/app/globals.css');
 await writeFile(stylesheet, (await readFile(stylesheet, 'utf8')) + '\n' + theme);
 const shellFile = 'frontend/src/components/workspace/WorkspaceShell.tsx';
 const videoFile = 'frontend/src/components/VideoGenerationWorkspace.tsx';
+await replace(shellFile, "import { Tabs, TabsContent }", "import { Image as ImageIcon, SquarePlay, Infinity as CanvasIcon, FolderClosed } from 'lucide-react';\nimport { Tabs, TabsContent }");
 await replace(shellFile, 'className="relative min-h-0 flex-1 gap-3 lg:flex-row"', 'className="studio-shell relative min-h-0 flex-1 gap-3"');
 await replace(shellFile, '<WorkspaceModeTabs', `<nav className="studio-topbar" aria-label={t('navigation.menu')}>
               <strong>MIDCODE Studio</strong>
-              {(['image-generation','video-generation','canvas','assets'] as const).map((value, i) =>
+              {(['image-generation','video-generation','canvas','assets'] as const).map((value, i) => {
+                const Icon = [ImageIcon, SquarePlay, CanvasIcon, FolderClosed][i];
+                return (
                 <button type="button" key={value} aria-pressed={activeTab === value} onClick={() => setActiveTab(value)}>
-                  {t((['tabs.imageGeneration','tabs.videoGeneration','tabs.canvas','tabs.assets'] as const)[i])}
+                  <Icon className="studio-nav-icon" aria-hidden="true" />{t((['tabs.imageGeneration','tabs.videoGeneration','tabs.canvas','tabs.assets'] as const)[i])}
                 </button>
-              )}
+              );})}
               <button type="button" aria-expanded={mobileNavigationOpen} onClick={() => setMobileNavigationOpen(!mobileNavigationOpen)}>{locale === 'en' ? 'More' : '更多'} ⌄</button>
               <a href="/dashboard">← {locale === 'en' ? 'Return to MIDCODE' : '返回 MIDCODE 工作台'}</a>
             </nav>
