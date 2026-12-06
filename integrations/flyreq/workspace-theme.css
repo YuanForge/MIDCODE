@@ -196,3 +196,48 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   .studio-shell div.border-dashed:has(>input[type=file]) svg{width:18px;height:18px}
   .studio-shell [role=tabpanel]:has(#image-generation-prompt)>div{grid-template-columns:minmax(380px,.78fr) minmax(0,1.3fr)}
 }
+
+@media (min-width: 1024px) {
+  .studio-shell #image-generation-prompt {
+    height: clamp(68px, 9vh, 100px);
+    min-height: 68px;
+  }
+  #generation-params-content:not(.hidden) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+  }
+  #generation-params-content > * {
+    grid-column: 1 / -1;
+    margin-block: 0;
+    min-width: 0;
+  }
+  #generation-params-content > div:has(> .grid-cols-3),
+  #generation-params-content > div:has(> .grid-cols-4) {
+    grid-column: span 1;
+  }
+  #generation-params-content button:has([data-testid^="aspect-ratio-preview"]) {
+    height: 60px;
+    padding-block: 4px;
+  }
+  [data-midcode-video] > [data-studio-inspector] {
+    align-self: start;
+    height: auto;
+    max-height: 100%;
+  }
+  [data-studio-inspector] #video-generation-prompt {
+    height: clamp(110px, 20vh, 210px);
+  }
+  [data-studio-inspector] .sticky {
+    margin-top: 30px !important;
+  }
+  [data-midcode-video] > [data-studio-screen] {
+    padding-top: 0;
+  }
+  .studio-showcase > video,
+  [data-studio-screen] article > div:first-child:has(> video) {
+    aspect-ratio: 16 / 9;
+    max-height: 58vh;
+    object-fit: contain;
+  }
+}
