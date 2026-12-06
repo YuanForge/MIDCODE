@@ -169,6 +169,17 @@ for (const key of registryGroups) {
   await replace(settingsFile, marker, navigation + marker.replace(opening,
     '<div hidden={modelSection !== "' + key + '"} className="studio-registry-group rounded-xl border p-4 space-y-4">'));
 }
+// Keep each model picker's original selection callback and completeness indicator.
+for (const [models, selected] of [['imageModels','selectedImageModel'], ['videoModels','selectedVideoModel'], ['textModels','selectedTextModel']]) {
+  const source = await fs.readFile(resolve(root, settingsFile), 'utf8');
+  const start = source.indexOf('                <div className="space-y-2">\n                  {' + models + '.map(');
+  const end = source.indexOf('\n\n                {' + selected + ' && (', start);
+  if (start < 0 || end < 0) throw Error('Missing settings model picker: ' + models);
+  const picker = source.slice(start,end);
+  await replace(settingsFile, picker, '');
+  await replace(settingsFile, '            </nav>\n            <div hidden={modelSection', '              {modelSection === "' + models + '" && (\n' +
+    picker.replace('className="space-y-2"', 'className="studio-model-choices"') + '\n              )}\n            </nav>\n            <div hidden={modelSection');
+}
 await replace(settingsFile, "import {\n  Check,",
   "import {\n  BookOpen,\n  ChevronRight,\n  LibraryBig,\n  ShieldCheck,\n  Check,");
 await replace(settingsFile, '<TabsContent value="about" className=', '<TabsContent data-studio-about="" value="about" className=');

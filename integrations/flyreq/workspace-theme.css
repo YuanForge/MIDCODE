@@ -736,3 +736,9 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   [data-studio-settings] .studio-registry-group .grid > div > label { font-size:16px; }
   [data-studio-settings] .studio-registry-group .grid > div:has(>label) > p { grid-column:2; }
 }
+.studio-registry-groups .studio-model-choices { display:grid; gap:4px; flex-basis:100%; border-top:1px solid var(--border); padding-top:8px; }
+@media (min-width:1100px) {
+  [data-studio-settings] [role=tabpanel]:has(.studio-registry-groups):not([hidden]) { padding-top:4.4vh; }
+  [data-studio-settings] .studio-model-choices button { min-height:6.4vh; display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  [data-studio-settings] .studio-registry-group > .grid { grid-template-columns:minmax(0,1fr); }
+}
