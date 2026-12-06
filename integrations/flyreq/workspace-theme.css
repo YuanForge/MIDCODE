@@ -452,7 +452,9 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
 }
 
 .studio-assets-layout { min-width: 0; min-height: 0; width: 100%; }
-.studio-asset-types { display: none; }
+.studio-asset-types { display:flex; gap:6px; flex-wrap:wrap; }
+.studio-asset-types button { display:inline-flex; align-items:center; gap:5px; padding:6px 8px; border-radius:8px; }
+.studio-asset-types button[aria-pressed=true] { background:var(--sidebar-accent); color:var(--primary); }
 @media (min-width: 1024px) {
   .studio-assets-layout {
     flex: 1;

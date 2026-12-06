@@ -198,21 +198,23 @@ await replace(reverseFile, '<ScanSearch className="h-7 w-7 text-muted-foreground
 const assetsFile = 'frontend/src/components/assets/AssetsWorkspace.tsx';
 const assetStore = 'frontend/src/lib/asset-store.ts';
 for (const kind of ['ImageAsset', 'MediaAsset', 'TextAsset']) {
-  await replace(assetStore, 'export interface ' + kind + ' {', 'export interface ' + kind + ' {\n  favorite?: boolean;');
+  await replace(assetStore, 'export interface ' + kind + ' {', 'export interface ' + kind + ' {\n  favorite?: boolean;\n  archived?: boolean;');
 }
-await replace(assetStore, 'export async function touchAsset(', `export async function toggleAssetFavorite(assetId: string): Promise<void> {
+await replace(assetStore, 'export async function touchAsset(', `export async function changeAssetLibraryState(ids: Iterable<string>, action: 'favorite' | 'archive' | 'restore'): Promise<void> {
   const db = await openAssetsDB();
   if (!db) throw new Error('当前浏览器不支持素材库本地存储');
   try {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(ASSETS_STORE, 'readwrite');
       const store = tx.objectStore(ASSETS_STORE);
-      const request = store.get(assetId);
-      request.onsuccess = () => {
-        const item = request.result as AssetItem | undefined;
-        if (!item) { tx.abort(); return; }
-        store.put({ ...item, favorite: !item.favorite });
-      };
+      for (const id of ids) {
+        const request = store.get(id);
+        request.onsuccess = () => {
+          const item = request.result as AssetItem | undefined;
+          if (!item) { tx.abort(); return; }
+          store.put(action === 'favorite' ? { ...item, favorite: !item.favorite } : { ...item, archived: action === 'archive' });
+        };
+      }
       tx.oncomplete = () => resolve();
       tx.onabort = () => reject(tx.error || new Error('素材不存在'));
     });
@@ -220,9 +222,17 @@ await replace(assetStore, 'export async function touchAsset(', `export async fun
 }
 
 export async function touchAsset(`);
-await replace(assetsFile, '  FileArchive,', '  Clock, FolderClosed, Star,\n  FileArchive,');
-await replace(assetsFile, '  addImageAsset,', '  toggleAssetFavorite,\n  addImageAsset,');
-await replace(assetsFile, '  const [selectedTag,', `  const [collection, setCollection] = useState<'all' | 'recent' | 'favorites'>('all');
+await replace(assetStore, 'listAssets(kind?: AssetKind)', 'listAssets(kind?: AssetKind, includeArchived = false)');
+await replace(assetStore, '      if (!kind) return true;', '      if (asset.archived && !includeArchived) return false;\n      if (!kind) return true;');
+await replace(assetStore, '      ...sameSourceAsset,', '      ...sameSourceAsset, archived: false,');
+await replace(assetStore, 'const updated = { ...existing, lastUsedAt:', 'const updated = { ...existing, archived: false, lastUsedAt:');
+await replace(assetStore, 'const updated: TextAsset = {\n      ...existing,', 'const updated: TextAsset = {\n      ...existing, archived: false,');
+await replace(assetsFile, '  FileArchive,', '  Clock, FolderClosed, Star, RotateCcw,\n  FileArchive,');
+await replace(assetsFile, '  addImageAsset,', '  changeAssetLibraryState,\n  addImageAsset,');
+await replace(assetsFile, 'const [assets, setAssets]', 'const [storedAssets, setAssets]');
+await replace(assetsFile, 'await listAssets();', 'await listAssets(undefined, true);');
+await replace(assetsFile, '  const [selectedTag,', `  const [collection, setCollection] = useState<'all' | 'recent' | 'favorites' | 'trash'>('all');
+  const assets = useMemo(() => storedAssets.filter(asset => !!asset.archived === (collection === 'trash')), [storedAssets, collection]);
   const [selectedTag,`);
 await replace(assetsFile, 'assets.filter(asset => matchesAsset', "assets.filter(asset => (collection !== 'favorites' || asset.favorite) && matchesAsset");
 await replace(assetsFile, '    if (sort === \'oldest\') {', `
@@ -230,18 +240,40 @@ await replace(assetsFile, '    if (sort === \'oldest\') {', `
     if (sort === 'oldest') {`);
 await replace(assetsFile, '[assets, debouncedQuery, selectedKind, selectedSource, selectedTag, sort]', '[assets, collection, debouncedQuery, selectedKind, selectedSource, selectedTag, sort]');
 await replace(assetsFile, '  const filteredAssets =', `  async function changeFavorite(asset: AssetItem) {
-    try { await toggleAssetFavorite(asset.id); await reload(); }
+    try { await changeAssetLibraryState([asset.id], asset.archived ? 'restore' : 'favorite'); await reload(); }
     catch (error) { dispatchImageActionToast(error instanceof Error ? error.message : '收藏失败', 'error'); }
   }
   const filteredAssets =`);
 await replace(assetsFile, '            const selected = selectedAssetIds.has(asset.id);', `            const selected = selectedAssetIds.has(asset.id);
-            const favoriteButton = <button type="button" className="studio-asset-favorite" aria-label={asset.favorite ? '取消收藏' : '收藏素材'} aria-pressed={!!asset.favorite} onClick={() => void changeFavorite(asset)}>
-              <Star size={16} fill={asset.favorite ? 'currentColor' : 'none'} />
+            const favoriteButton = <button type="button" className="studio-asset-favorite" aria-label={asset.archived ? '还原素材' : asset.favorite ? '取消收藏' : '收藏素材'} aria-pressed={asset.archived ? undefined : !!asset.favorite} onClick={() => void changeFavorite(asset)}>
+              {asset.archived ? <RotateCcw size={16}/> : <Star size={16} fill={asset.favorite ? 'currentColor' : 'none'} />}
             </button>;`);
 const assetCardSource = await fs.readFile(resolve(root, assetsFile), 'utf8');
 const checkboxAnchor = '<label className="absolute left-2 top-2';
 if (assetCardSource.split(checkboxAnchor).length !== 4) throw Error('Unexpected asset cards');
 await fs.writeFile(resolve(root, assetsFile), assetCardSource.replaceAll(checkboxAnchor, '{favoriteButton}\n                  ' + checkboxAnchor));
+await replace(assetsFile, 'await deleteAsset(deleteTarget.id);', "if (deleteTarget.archived) await deleteAsset(deleteTarget.id);\n      else await changeAssetLibraryState([deleteTarget.id], 'archive');");
+await replace(assetsFile, `      for (const asset of assets) {
+        if (!idsToDelete.has(asset.id)) continue;
+        await deleteAsset(asset.id);
+        deletedCount++;
+      }`, `      if (collection === 'trash') {
+        for (const id of idsToDelete) {
+          await deleteAsset(id);
+          deletedCount++;
+        }
+      } else {
+        await changeAssetLibraryState(idsToDelete, 'archive');
+        deletedCount = idsToDelete.size;
+      }`);
+await replace(assetsFile, '[assets, bulkDeleting, reload, selectedAssetIds, t]', '[collection, bulkDeleting, reload, selectedAssetIds, t]');
+await replace(assetsFile, "title={t('assets.deleteConfirmTitle')}", "title={deleteTarget.archived ? '永久删除素材' : '移入回收站'}");
+await replace(assetsFile, "message={t('assets.deleteConfirm',", "message={deleteTarget.archived ? t('assets.deleteConfirm',");
+await replace(assetsFile, "deleteTarget.name })}", "deleteTarget.name }) : '移入后可以从回收站还原。'}");
+await replace(assetsFile, "title={t('assets.deleteSelectedTitle')}", "title={collection === 'trash' ? '永久删除所选素材' : '将所选素材移入回收站'}");
+await replace(assetsFile, "message={t('assets.deleteSelectedConfirm', { count: selectedCount })}", "message={collection === 'trash' ? t('assets.deleteSelectedConfirm', { count: selectedCount }) : '移入后可以从回收站还原。'}");
+await replace(assetsFile, "confirmText={t('assets.delete')}\n          onConfirm={() => void confirmDelete()}", "confirmText={deleteTarget.archived ? '永久删除' : '移入回收站'}\n          onConfirm={() => void confirmDelete()}");
+await replace(assetsFile, "confirmText={t('assets.delete')}\n          onConfirm={() => void confirmDeleteSelected()}", "confirmText={collection === 'trash' ? '永久删除' : '移入回收站'}\n          onConfirm={() => void confirmDeleteSelected()}");
 await replace(assetsFile, "          'grid items-start gap-3',", "          'grid items-start gap-3',\n          viewSize === 'normal' && 'studio-media-grid',");
 await replace(assetsFile, '      className="relative block aspect-square', '      aria-label={asset.name}\n      className="relative block aspect-square');
 await replace(assetsFile, '<button ref={elementRef} type="button" onClick={onPreview}', '<button ref={elementRef} type="button" aria-label={asset.name} onClick={onPreview}');
@@ -280,7 +312,7 @@ await replace(assetsFile, '          <div className="flex flex-wrap items-center
 await replace(assetsFile, '            <StorageEstimate totalBytes={totalBytes} />\n          </div>', '            <StorageEstimate totalBytes={totalBytes} />\n' + assetSelection + '\n            </PopoverContent>\n          </Popover>');
 await replace(assetsFile, assetSection, `<div className="studio-assets-layout">
       <nav className="studio-asset-types" aria-label={t('assets.title')}>
-        {([{kind:'all',label:t('assets.title'),Icon:FolderClosed},{kind:'recent',label:'最近使用',Icon:Clock},{kind:'favorites',label:'我的收藏',Icon:Star}] as const).map(({ kind, label, Icon }) =>
+        {([{kind:'all',label:t('assets.title'),Icon:FolderClosed},{kind:'recent',label:'最近使用',Icon:Clock},{kind:'favorites',label:'我的收藏',Icon:Star},{kind:'trash',label:'回收站',Icon:Trash2}] as const).map(({ kind, label, Icon }) =>
           <button type="button" key={kind} aria-pressed={collection === kind} onClick={() => {setCollection(kind); setSelectedAssetIds(new Set()); setVisibleCount(PAGE_SIZE);}}>
             <Icon size={16} />{label}
           </button>)}
