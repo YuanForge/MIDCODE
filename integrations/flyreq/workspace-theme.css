@@ -753,3 +753,10 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   [data-studio-settings] .studio-registry-group .grid > div:has(>label) { grid-template-columns:clamp(110px,12.25vw,215px) minmax(0,1fr); }
   [data-studio-settings] .studio-registry-group :is(input:not([type=hidden]),button[role=combobox]) { min-height:clamp(38px,5.3vh,52px); font-size:17px; border-radius:12px; }
 }
+.studio-reference-library { padding:8px 16px 12px; }
+.studio-reference-library header,.studio-reference-library header strong,.studio-reference-library header button { display:flex; align-items:center; gap:6px; }
+.studio-reference-library header { justify-content:space-between; }
+.studio-reference-library header button { color:var(--muted-foreground); font-size:13px; }
+.studio-reference-library > div { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-top:8px; }
+.studio-reference-library img { width:100%; aspect-ratio:1.4; object-fit:cover; border-radius:9px; }
+.studio-reference-library button:disabled { opacity:.55; }

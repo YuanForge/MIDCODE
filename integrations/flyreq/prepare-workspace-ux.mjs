@@ -145,6 +145,12 @@ await replace(settingsFile, 'v{platformVersion}', "v{platformVersion.replace(/^v
 await replace('frontend/src/components/workspace/WorkspaceHeader.tsx', 'className="fixed inset-0 z-[9999] select-none', 'data-studio-viewer="" className="fixed inset-0 z-[9999] select-none');
 
 const imageWorkbenchFile = 'frontend/src/components/ImageGenerationWorkbench.tsx';
+await fs.copyFile(new URL('./StudioReferenceLibrary.tsx', import.meta.url), resolve(root, 'frontend/src/components/StudioReferenceLibrary.tsx'));
+await replace(imageWorkbenchFile, 'import { AgentAssetPickerDialog,', "import { StudioReferenceLibrary } from './StudioReferenceLibrary';\nimport { AgentAssetPickerDialog,");
+const originalAssetPicker = (await fs.readFile(resolve(root, imageWorkbenchFile), 'utf8')).match(/                <button\s+type="button"\s+onClick=\{\(\) => setAssetPickerOpen\(true\)\}[\s\S]*?<\/button>/)?.[0];
+if (!originalAssetPicker) throw Error('Missing image reference picker');
+await replace(imageWorkbenchFile, originalAssetPicker, '');
+await replace(imageWorkbenchFile, '            {pendingFiles.length > 0 && (', '            <StudioReferenceLibrary disabled={loading || pendingFiles.length >= maxImages} browse={() => setAssetPickerOpen(true)} select={handleImportAssets} />\n            {pendingFiles.length > 0 && (');
 await replace(imageWorkbenchFile, 'const { t } = useI18n();', 'const { t, locale } = useI18n();');
 await replace(imageWorkbenchFile, '<Button onClick={handleSubmit} disabled={!canSubmit} size="icon"', '<Button className="studio-image-submit" onClick={handleSubmit} disabled={!canSubmit}');
 await replace(imageWorkbenchFile, '{loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <ArrowUp className="w-5 h-5" />}',
