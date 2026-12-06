@@ -191,3 +191,25 @@ await replace(reverseFile, '<Square className="w-4 h-4" />\n                  </
 await replace(reverseFile, '<ArrowUp className="w-5 h-5" />}', '<ArrowUp className="w-5 h-5" />}<span>开始反推</span>');
 await replace(reverseFile, '<div className="flex min-h-60 flex-col', '<div className="studio-reverse-empty flex min-h-60 flex-col');
 await replace(reverseFile, '<ScanSearch className="h-7 w-7 text-muted-foreground" />', '<h2 className="studio-reverse-heading"><ScanSearch size={18} />反推结果</h2>');
+
+const assetsFile = 'frontend/src/components/assets/AssetsWorkspace.tsx';
+const assetSection = '<section className={cn(\'min-w-0 space-y-4 overflow-hidden\', wideMode && \'xl:flex xl:h-full xl:min-h-0 xl:flex-col\')}>';
+await replace(assetsFile, assetSection, `<div className="studio-assets-layout">
+      <nav className="studio-asset-types" aria-label={t('assets.title')}>
+        {assetKinds.map(({ kind, label, Icon }) =>
+          <button type="button" key={kind} aria-pressed={selectedKind === kind} onClick={() => setSelectedKind(kind)}>
+            <Icon size={16} />{label}
+          </button>)}
+      </nav>
+      ` + assetSection);
+await replace(assetsFile, '    </section>\n  );\n}', '    </section></div>\n  );\n}');
+await replace(assetsFile, "  const selectedKindLabel = selectedKind === 'video' ? t('assets.video') : selectedKind === 'audio' ? t('assets.audio') : selectedKind === 'image' ? t('assets.image') : selectedKind === 'text' ? t('assets.prompt') : t('assets.allTypes');", `  const assetKinds = [
+    { kind: '', label: t('assets.allTypes'), Icon: Grid3X3 },
+    { kind: 'image', label: t('assets.image'), Icon: ImageIcon },
+    { kind: 'video', label: t('assets.video'), Icon: FileVideo },
+    { kind: 'audio', label: t('assets.audio'), Icon: FileAudio },
+    { kind: 'text', label: t('assets.prompt'), Icon: FileText },
+  ];
+  const selectedKindLabel = (assetKinds.find(option => option.kind === selectedKind) ?? assetKinds[0]).label;`);
+await replace(assetsFile, "{['', 'image', 'video', 'audio', 'text'].map(kind => (", "{assetKinds.map(({ kind, label }) => (");
+await replace(assetsFile, "{kind === '' ? t('assets.allTypes') : kind === 'image' ? t('assets.image') : kind === 'video' ? t('assets.video') : kind === 'audio' ? t('assets.audio') : t('assets.prompt')}", '{label}');
