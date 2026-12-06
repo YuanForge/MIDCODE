@@ -43,7 +43,7 @@ async function transform(directory) {
       .replaceAll('前往 flyreq.com', `前往 ${brand}`)
       .replaceAll('FlyReq Image Studio', name).replaceAll('FlyReq Image', name).replaceAll('FlyReq', brand);
     if (file.endsWith('SettingsModal.tsx')) {
-      if (releaseTag) after = after.replace("v{platformVersion.replace(/^v/i, '')}", releaseTag);
+      after = after.replace("v{platformVersion}", releaseTag || "v{platformVersion.replace(/^v/i, '')}");
       // 修改版源码入口与原始作者链接分别保留，便于追溯授权及重建版本。
       const marker = '<a href="https://github.com/doudou770/flyreq-image-studio"';
       after = after.replace(marker, `<a href="${source}" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">${brand}</a>{' · '}<a href="https://github.com/doudou770/flyreq-image-studio"`);

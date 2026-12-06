@@ -144,7 +144,6 @@ await replace(historyFile, '      <JobsHeader', '      {previewHistory && !showR
 await replace(historyFile, '      )}\n    </section>', '      )}\n      </>}\n    </section>');
 const settingsFile = 'frontend/src/components/SettingsModal.tsx';
 await replace(settingsFile, '<DialogContent className="flex max-h-[92vh]', '<DialogContent data-studio-settings="" className="flex max-h-[92vh]');
-await replace(settingsFile, 'v{platformVersion}', "v{platformVersion.replace(/^v/i, '')}");
 await replace('frontend/src/components/workspace/WorkspaceHeader.tsx', 'className="fixed inset-0 z-[9999] select-none', 'data-studio-viewer="" className="fixed inset-0 z-[9999] select-none');
 
 const imageWorkbenchFile = 'frontend/src/components/ImageGenerationWorkbench.tsx';
