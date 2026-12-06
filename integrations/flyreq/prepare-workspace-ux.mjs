@@ -152,6 +152,19 @@ await replace(imageWorkbenchFile, '{loading ? <Loader2 className="w-5 h-5 animat
 await fs.cp(new URL('./image-examples/', import.meta.url), resolve(root, 'frontend/public/image-examples'), { recursive: true });
 await replace(settingsFile, "  const [selectedImageModelId,", "  const [modelSection, setModelSection] = useState('imageModels');\n  const [selectedImageModelId,");
 const registryGroups = ['imageModels', 'videoModels', 'textModels', 'defaultModels'];
+await replace(settingsFile, "{(isDirty || saveState === 'saved') && (", "{(settingsTab === 'models' || isDirty || saveState === 'saved') && (");
+await replace(settingsFile, '<div className="flex min-w-0 items-center gap-2 text-sm font-medium">', '<div className="flex min-w-0 items-center gap-2 text-sm font-medium" style={{ visibility: isDirty || saveState === "saved" ? "visible" : "hidden" }}>');
+await replace(settingsFile, '{isDirty && (\n              <Button onClick={() => persistRegistry()}', '{(settingsTab === "models" || isDirty) && (\n              <Button disabled={!isDirty} onClick={() => persistRegistry()}');
+const settingsSource = await fs.readFile(resolve(root, settingsFile), 'utf8');
+const presetStart = settingsSource.indexOf('                    <div className="space-y-2">\n                      <label className="text-xs text-muted-foreground">{t(\'settings.builtinPreset\')}');
+const presetEnd = settingsSource.indexOf('                    </div>', presetStart) + '                    </div>'.length;
+if (presetStart < 0 || presetEnd <= presetStart) throw Error('Missing image preset field');
+const presetField = settingsSource.slice(presetStart, presetEnd);
+await replace(settingsFile, presetField, '');
+const imageLimitLabel = "                      <label className=\"text-xs text-muted-foreground\">{t('settings.maxReferenceImages')}";
+const limitIndex = settingsSource.indexOf(imageLimitLabel);
+if (limitIndex < 0) throw Error('Missing image reference limit');
+await replace(settingsFile, '                    <div className="space-y-2">\n' + imageLimitLabel, presetField + '\n                    <div className="space-y-2">\n' + imageLimitLabel);
 for (const key of registryGroups) {
   const video = key === 'videoModels';
   const opening = '<div className="rounded-xl border p-4 space-y-4">';
