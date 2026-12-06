@@ -130,7 +130,6 @@ function PublicOnly({
   return <Outlet />
 }
 
-const VideoStudioLaunch = lazy(() => import('@/components/shared/VideoStudioLaunch').then(m => ({ default: m.VideoStudioLaunch })))
 
 const AdminBotKeysPage = lazy(() => import('@/pages/admin/AdminBotKeysPage').then(m => ({ default: m.AdminBotKeysPage })))
 
@@ -173,7 +172,7 @@ export const router = createBrowserRouter([
           { path: '/market', element: renderLazy(<SupplyMarket />) },
           { path: '/skills', element: renderLazy(<SkillsPage />) },
           { path: '/playground', element: renderLazy(<UserPlaygroundPage />) },
-          { path: '/video-studio', element: renderLazy(<VideoStudioLaunch />) },
+          { path: '/video-studio', element: <Navigate replace to="/creation" /> },
           { path: '/creation', element: renderLazy(<UserCreationPage />) },
           { path: '/image-gen', element: renderLazy(<UserImageGenPage />) },
           { path: '/video-gen', element: renderLazy(<UserVideoGenPage />) },

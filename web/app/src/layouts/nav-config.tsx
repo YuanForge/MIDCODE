@@ -47,7 +47,7 @@ export const USER_SECTIONS: SectionSpec[] = [
   { key: 'activity', label: '调用日志', labelKey: 'layout.navLogs', hrefs: ['/llm-logs', '/tasks', '/stats'], requiresAuth: true },
   { key: 'keys', label: 'API 密钥', labelKey: 'layout.navKeys', hrefs: ['/keys'] },
   { key: 'account', label: '账户管理', labelKey: 'layout.groupAccount', hrefs: ['/billing', '/invite', '/profile'] },
-  { key: 'try', label: '在线体验', labelKey: 'layout.groupExperience', hrefs: ['/playground', '/creation', '/video-studio'], secondary: true },
+  { key: 'try', label: '在线体验', labelKey: 'layout.groupExperience', hrefs: ['/playground', '/creation'], secondary: true },
   { key: 'skills', label: 'Skills 市场', hrefs: ['/skills'], secondary: true, requiresAuth: true },
   { key: 'market', label: '供需市场', hrefs: ['/market'], secondary: true, requiresAuth: true },
   { key: 'guide', label: '接口文档', labelKey: 'layout.navDocs', hrefs: ['/docs', '/tutorial'], secondary: true },

@@ -51,7 +51,6 @@ export const userNavGroups: NavGroup[] = [
       { label: 'Skills 市场', href: '/skills', icon: BoxesIcon },
       { label: '供需市场', href: '/market', icon: BoxesIcon },
       { label: '文本对话', labelKey: 'layout.navPlayground', href: '/playground', icon: MessageSquareIcon },
-      { label: '视频工作台', href: '/video-studio', icon: SparklesIcon },
       { label: '创作中心', labelKey: 'layout.navCreation', href: '/creation', icon: SparklesIcon },
     ],
   },
