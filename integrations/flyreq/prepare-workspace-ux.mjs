@@ -297,3 +297,10 @@ await replace(settingsFile, '<TabsContent data-studio-backup=""', `{settingsTab 
                 onClick={() => setSettingsTab(value)}><Icon size={18} />{label}</button>)}
           </nav>}
           <TabsContent data-studio-backup=""`);
+
+await replace(galleryFile, 'import { studioGalleryExamples }', 'import { studioGalleryCategories, studioGalleryExamples }');
+await replace(galleryFile, 'useState<string[]>(DEFAULT_CATEGORIES)', 'useState<string[]>(() => [...new Set([...DEFAULT_CATEGORIES, ...studioGalleryCategories])])');
+await replace(galleryFile, 'setCategories(result.categories);', 'setCategories([...new Set([...result.categories, ...studioGalleryCategories])]);');
+await replace(galleryFile, 'return seededShuffle(baseFilteredPrompts, seed);', `const local = baseFilteredPrompts.filter(prompt => prompt.source === 'MIDCODE Studio');
+    const remote = baseFilteredPrompts.filter(prompt => prompt.source !== 'MIDCODE Studio');
+    return [...local, ...seededShuffle(remote, seed)];`);
