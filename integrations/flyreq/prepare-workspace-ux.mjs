@@ -249,6 +249,18 @@ await replace(assetsFile, '      {!isLoaded && thumbUrl && (', '      <ImageIcon
 await replace(assetsFile, '          <Button\n            variant="outline"\n            size="sm"\n            onClick={() => setDeleteSelectedOpen(true)}', '          <Button\n            data-bulk-action=""\n            variant="outline"\n            size="sm"\n            onClick={() => setDeleteSelectedOpen(true)}');
 await replace(assetsFile, '            onClick={() => void downloadSelectedAssets()}', '            data-bulk-action=""\n            onClick={() => void downloadSelectedAssets()}');
 const assetSection = '<section className={cn(\'min-w-0 space-y-4 overflow-hidden\', wideMode && \'xl:flex xl:h-full xl:min-h-0 xl:flex-col\')}>';
+// Place the existing tag controls in the filter bar, keeping the grid at the same height for tagged assets.
+const assetSourceWithTags = await fs.readFile(resolve(root, assetsFile), 'utf8');
+const tagStart = assetSourceWithTags.indexOf('        {allTags.length > 0 && (');
+const tagEnd = assetSourceWithTags.indexOf('\n        )}', tagStart);
+if (tagStart < 0 || tagEnd < 0) throw Error('Missing asset tag filters');
+const assetTags = assetSourceWithTags.slice(tagStart, tagEnd + '\n        )}'.length);
+await replace(assetsFile, assetTags, '');
+await replace(assetsFile, '          <Popover open={sortPopoverOpen}', `          {allTags.length > 0 && <Popover>
+            <PopoverTrigger asChild><Button variant="outline" size="sm">{selectedTag || t('assets.allTags')}<ChevronDown size={14} /></Button></PopoverTrigger>
+            <PopoverContent align="start" className="studio-media-tags">${assetTags}</PopoverContent>
+          </Popover>}
+          <Popover open={sortPopoverOpen}`);
 const assetSelection = `      {visibleAssets.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Button variant="outline" size="sm" onClick={toggleSelectVisible} className="gap-1.5">
