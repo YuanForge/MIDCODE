@@ -269,3 +269,16 @@ await replace(agentWorkspace, "'flex items-center gap-2 rounded-xl border bg-bac
 await replace(agentWorkspace, '<div className="mt-2 flex flex-wrap items-center gap-1.5">', '<div className="studio-agent-tools mt-2 flex flex-wrap items-center gap-1.5">');
 await replace(agentWorkspace, 'title={t(\'agentWorkspace.send\')}', 'data-agent-send="" title={t(\'agentWorkspace.send\')}');
 await replace(agentWorkspace, '<ArrowUp className="h-4 w-4" />', '<ArrowUp className="h-4 w-4" /><span className="studio-agent-send-label">{t(\'agentWorkspace.send\')}</span>');
+
+const messageBubble = 'frontend/src/components/agent/AgentMessageBubble.tsx';
+await fs.copyFile(new URL('./StudioAgentExample.tsx', import.meta.url), resolve(root, 'frontend/src/components/agent/StudioAgentExample.tsx'));
+await replace(agentWorkspace, "import { MemoizedAgentMessageBubble }", "import { StudioAgentExample } from './StudioAgentExample';\nimport { MemoizedAgentMessageBubble }");
+await replace(agentWorkspace, 'className="flex-1 space-y-4 overflow-y-auto px-4 py-4"', 'className="studio-agent-messages flex-1 space-y-4 overflow-y-auto px-4 py-4"');
+await replace(agentWorkspace, `          <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-muted-foreground">
+            <Sparkles className="h-8 w-8 opacity-40" />
+            <p className="text-sm">{t('agentWorkspace.emptyTitle')}</p>
+            <p className="text-xs opacity-70">{t('agentWorkspace.emptyDescription')}</p>
+          </div>`, '          <StudioAgentExample onSelect={handleFiles} />');
+await replace(messageBubble, "  Bot,\n", '');
+await replace(messageBubble, '<Bot className="h-4 w-4" />', '<img className="studio-agent-avatar" src="/studio-preview/image-examples/agent-avatar.webp" alt="" />');
+await replace(messageBubble, "<div className={cn('flex gap-2.5 group/message'", "<div data-agent-role={message.role} className={cn('flex gap-2.5 group/message'");
