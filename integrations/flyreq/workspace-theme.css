@@ -481,7 +481,8 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   .studio-canvas-order button { text-align:start; border-radius:8px; padding:9px 12px; font-size:14px; }
   .studio-canvas-order [aria-pressed=true] { color:var(--primary); background:var(--sidebar-accent); font-weight:600; }
   .studio-canvas-list > div:first-child { padding:10px 0 16px; }
-  .studio-canvas-list > div:first-child [role=combobox] { display:none; }
+  .studio-canvas-order button { display:flex; align-items:center; gap:8px; }
+  .studio-canvas-order button span { margin-inline-start:auto; font-variant-numeric:tabular-nums; }
   [data-studio-page=canvas] .studio-canvas-library .grid:has(button[aria-label="打开画布"]) { grid-template-columns:repeat(4,minmax(0,1fr)); }
   [data-studio-canvas-tools] { left:14px; top:68px; translate:none; flex-direction:column; padding:6px; border-radius:12px; }
   [data-studio-canvas-tools] > .w-px { width:80%; height:1px; margin:1px auto; }

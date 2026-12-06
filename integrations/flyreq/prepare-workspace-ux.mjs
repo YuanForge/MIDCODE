@@ -221,14 +221,55 @@ await replace(canvasRoot + 'components/canvas-mini-map.tsx', 'className="absolut
 const canvasList = canvasRoot + 'CanvasWorkspace.tsx';
 await replace(canvasList, '<div className="space-y-4">\n      <div className="flex flex-wrap', '<div className="studio-canvas-list space-y-4">\n      <div className="flex flex-wrap');
 await replace(canvasList, '      {!mounted || !hydrated ? (', `      <div className="studio-canvas-library">
-      <nav className="studio-canvas-order" aria-label="画布排序">
-        {SORT_OPTIONS.map(option => <button type="button" key={option.value} aria-pressed={option.value === sortMode} onClick={() => setSortMode(option.value)}>
-          {option.label}</button>)}
+      <nav className="studio-canvas-order" aria-label="画布分类">
+        {categories.map(({ key, label, Icon, count }) => (
+          <button type="button" key={key} aria-pressed={category === key} onClick={() => setCategory(key)}>
+            <Icon size={16} aria-hidden />{label}<span>{count}</span>
+          </button>
+        ))}
       </nav>
       {!mounted || !hydrated ? (`);
 await replace(canvasList, '      <Dialog open={Boolean(deleteId)}', '      </div>\n      <Dialog open={Boolean(deleteId)}');
 await replace(canvasList, '<CanvasThumbnail nodes={project.nodes} />', '<CanvasThumbnail nodes={project.nodes} connections={project.connections} />');
 await fs.copyFile(new URL('./CanvasThumbnail.tsx', import.meta.url), resolve(root, canvasRoot + 'components/canvas-thumbnail.tsx'));
+const canvasStore = canvasRoot + 'stores/use-canvas-store.ts';
+await replace(canvasStore, '  createdAt: string;', '  createdAt: string;\n  favorite?: boolean;\n  lastOpenedAt?: string;');
+await replace(canvasStore, '  renameProject: (id: string', '  markOpened: (id: string) => void;\n  toggleFavorite: (id: string) => void;\n  renameProject: (id: string');
+await replace(canvasStore, '      renameProject: (id, title)', `      markOpened: (id) => set(state => ({
+        projects: state.projects.map(project => project.id === id ? { ...project, lastOpenedAt: new Date().toISOString() } : project),
+      })),
+      toggleFavorite: (id) => set(state => ({
+        projects: state.projects.map(project => project.id === id ? { ...project, favorite: !project.favorite } : project),
+      })),
+      renameProject: (id, title)`);
+await replace(canvasList, 'import { Download,', 'import { Clock, Star, Download,');
+await replace(canvasList, '  const sortedProjects =', `  const [category, setCategory] = useState<"all" | "recent" | "favorites">("all");
+  const categories = [
+    { key: "all", label: "全部画布", Icon: Layers, count: projects.length },
+    { key: "recent", label: "最近打开", Icon: Clock, count: projects.filter(p => p.lastOpenedAt).length },
+    { key: "favorites", label: "我的收藏", Icon: Star, count: projects.filter(p => p.favorite).length },
+  ] as const;
+  const sortedProjects =`);
+await replace(canvasList, '    const list = [...projects];', `    if (category === "recent") return projects.filter(p => p.lastOpenedAt).sort((a,b) => b.lastOpenedAt!.localeCompare(a.lastOpenedAt!));
+    const list = category === "favorites" ? projects.filter(p => p.favorite) : [...projects];`);
+await replace(canvasList, '[projects, sortMode]', '[projects, sortMode, category]');
+await replace(canvasList, '  if (activeProjectId)', `  function openCanvas(id: string) {
+    useCanvasStore.getState().markOpened(id);
+    setActiveProjectId(id);
+  }
+  if (activeProjectId)`);
+const canvasWorkspacePath = resolve(root, canvasList);
+await fs.writeFile(canvasWorkspacePath, (await fs.readFile(canvasWorkspacePath, 'utf8'))
+  .replaceAll('setActiveProjectId(createProject())', 'openCanvas(createProject())')
+  .replaceAll('setActiveProjectId(project.id)', 'openCanvas(project.id)'));
+await replace(canvasList, '{projects.length > 0 && (', '{projects.length > 0 && category !== "recent" && (');
+await replace(canvasList, ') : projects.length === 0 ? (', `) : category !== "all" && !sortedProjects.length ? (
+        <div className="rounded-2xl border border-dashed py-16 text-center text-sm text-muted-foreground">{category === "recent" ? "暂无最近打开的画布" : "暂无收藏的画布"}</div>
+      ) : projects.length === 0 ? (`);
+await replace(canvasList, '                <Button variant="ghost" size="icon-sm" aria-label="导出"', `                <Button variant="ghost" size="icon-sm" aria-label={project.favorite ? "取消收藏" : "收藏画布"} aria-pressed={!!project.favorite} onClick={() => useCanvasStore.getState().toggleFavorite(project.id)}>
+                  <Star className="size-4" fill={project.favorite ? "currentColor" : "none"} />
+                </Button>
+                <Button variant="ghost" size="icon-sm" aria-label="导出"`);
 
 const galleryFile = 'frontend/src/components/PromptGallery.tsx';
 await fs.copyFile(new URL('./StudioGalleryExamples.ts', import.meta.url), resolve(root, 'frontend/src/lib/studio-gallery-examples.ts'));
