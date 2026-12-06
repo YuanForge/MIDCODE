@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -22,7 +22,11 @@ function setting(key) {
 const name = setting('MIDCODE_STUDIO_NAME');
 const brand = setting('MIDCODE_STUDIO_BRAND');
 const api = setting('MIDCODE_STUDIO_API_URL').replace(/\/$/, '');
-const source = setting('MIDCODE_STUDIO_SOURCE_URL');
+const release = spawnSync('git', ['describe', '--tags', '--exact-match', '--match', 'v[0-9]*', 'HEAD'], {
+  cwd: fileURLToPath(new URL('.', import.meta.url)), encoding: 'utf8',
+}).stdout?.trim();
+const releaseTag = /^v\d+\.\d+\.\d+$/.test(release || '') ? release : null;
+const source = setting('MIDCODE_STUDIO_SOURCE_URL').replace('{release}', releaseTag || 'main');
 const guide = setting('MIDCODE_STUDIO_GUIDE_ZH');
 for (const url of [api, source]) if (new URL(url).protocol !== 'https:') throw new Error('线上地址必须使用 HTTPS。');
 const oldGuide = '默认已为你准备 FlyReq 的 GPT Image 2 图片模型，只需要前往 FlyReq 获取 API Key，填入后保存即可开始生成图片。1元=20张4k图。';
@@ -39,9 +43,10 @@ async function transform(directory) {
       .replaceAll('前往 flyreq.com', `前往 ${brand}`)
       .replaceAll('FlyReq Image Studio', name).replaceAll('FlyReq Image', name).replaceAll('FlyReq', brand);
     if (file.endsWith('SettingsModal.tsx')) {
+      if (releaseTag) after = after.replace("v{platformVersion.replace(/^v/i, '')}", releaseTag);
       // 修改版源码入口与原始作者链接分别保留，便于追溯授权及重建版本。
       const marker = '<a href="https://github.com/doudou770/flyreq-image-studio"';
-      after = after.replace(marker, `<a href="${source}" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">${brand} {t('settings.projectRepository')}</a>{' · '}<a href="https://github.com/doudou770/flyreq-image-studio"`);
+      after = after.replace(marker, `<a href="${source}" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">${brand}</a>{' · '}<a href="https://github.com/doudou770/flyreq-image-studio"`);
     }
     if (after !== before) { await fs.writeFile(file, after); count++; }
   }
