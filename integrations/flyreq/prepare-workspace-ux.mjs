@@ -227,3 +227,5 @@ await replace(canvasList, '      {!mounted || !hydrated ? (', `      <div classN
       </nav>
       {!mounted || !hydrated ? (`);
 await replace(canvasList, '      <Dialog open={Boolean(deleteId)}', '      </div>\n      <Dialog open={Boolean(deleteId)}');
+await replace(canvasList, '<CanvasThumbnail nodes={project.nodes} />', '<CanvasThumbnail nodes={project.nodes} connections={project.connections} />');
+await fs.copyFile(new URL('./CanvasThumbnail.tsx', import.meta.url), resolve(root, canvasRoot + 'components/canvas-thumbnail.tsx'));
