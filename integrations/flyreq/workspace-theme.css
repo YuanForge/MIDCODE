@@ -377,3 +377,25 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   [data-studio-settings] [data-studio-about] { background: var(--card); }
   [data-studio-about] > div { padding-inline: 14px; }
 }
+
+.studio-reverse-heading { display:flex; align-items:center; gap:9px; font-size:18px; font-weight:650; }
+.studio-reverse-input > h2 { padding:18px 16px 0; }
+.studio-reverse-preview { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:var(--muted); }
+.studio-reverse-preview ~ input { z-index:1; }
+.studio-reverse-controls button:is([title="开始反推提示词"],[title="停止反推"]) { width:auto; min-width:104px; }
+@media (min-width:1024px) {
+  .studio-reverse-input, [data-studio-page=reverse-prompt] .studio-reverse-empty {
+    border:1px solid var(--border); border-radius:16px; background:var(--studio-panel); box-shadow:var(--studio-shadow);
+  }
+  [data-studio-page=reverse-prompt] .studio-reverse-input .border-dashed {
+    display:grid; place-content:center; min-height:0; aspect-ratio:1.44;
+  }
+  .studio-reverse-controls { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+  .studio-reverse-controls > div:last-child { display:contents; }
+  .studio-reverse-controls button[title="清空已上传图片"] { grid-column:1; grid-row:1; width:100%; }
+  .studio-reverse-controls > button[title="模型选择"] { grid-column:2; grid-row:1; min-width:0; }
+  .studio-reverse-controls > button[title="反推模式"] { grid-column:3; grid-row:1; min-width:0; }
+  .studio-reverse-controls button:is([title="开始反推提示词"],[title="停止反推"]) { grid-column:1/-1; width:100%; height:42px; }
+  [data-studio-page=reverse-prompt] .studio-reverse-empty { min-height:clamp(360px,68vh,760px); align-items:stretch; padding:20px; }
+  .studio-reverse-empty > p { flex:1; display:grid; place-items:center; border-radius:12px; background:var(--muted); }
+}

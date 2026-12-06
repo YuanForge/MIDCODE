@@ -177,3 +177,17 @@ for (const [key, icon] of Object.entries({usage: 'BookOpen', dataSources: 'Datab
     '<span className="text-[10px] opacity-60 transition-transform group-open:rotate-90">▶</span>\n                  ' + label,
     '<' + icon + ' aria-hidden="true" size={16} />' + label + '<ChevronRight aria-hidden="true" className="studio-about-chevron" size={15} />');
 }
+
+const reverseFile = 'frontend/src/components/ReversePromptForm.tsx';
+await replace(reverseFile, '<div className="bg-muted/50 border border-border rounded-xl shadow-md">',
+  '<div className="studio-reverse-input bg-muted/50 border border-border rounded-xl shadow-md">\n        <h2 className="studio-reverse-heading"><ScanSearch size={18} />图片反推</h2>');
+await replace(reverseFile, '                <input\n                  type="file"', `                {pendingFile && <img className="studio-reverse-preview" src={pendingFile.dataUrl} alt="当前参考图" />}
+                <input
+                  aria-label="选择或替换参考图"
+                  type="file"`);
+await replace(reverseFile, 'className="flex flex-wrap items-center gap-1.5 px-4 pb-3 pt-1"',
+  'className="studio-reverse-controls flex flex-wrap items-center gap-1.5 px-4 pb-3 pt-1"');
+await replace(reverseFile, '<Square className="w-4 h-4" />\n                  </Button>', '<Square className="w-4 h-4" /><span>停止反推</span>\n                  </Button>');
+await replace(reverseFile, '<ArrowUp className="w-5 h-5" />}', '<ArrowUp className="w-5 h-5" />}<span>开始反推</span>');
+await replace(reverseFile, '<div className="flex min-h-60 flex-col', '<div className="studio-reverse-empty flex min-h-60 flex-col');
+await replace(reverseFile, '<ScanSearch className="h-7 w-7 text-muted-foreground" />', '<h2 className="studio-reverse-heading"><ScanSearch size={18} />反推结果</h2>');
