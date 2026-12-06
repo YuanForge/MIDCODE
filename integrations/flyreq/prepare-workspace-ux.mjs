@@ -304,3 +304,8 @@ await replace(galleryFile, 'setCategories(result.categories);', 'setCategories([
 await replace(galleryFile, 'return seededShuffle(baseFilteredPrompts, seed);', `const local = baseFilteredPrompts.filter(prompt => prompt.source === 'MIDCODE Studio');
     const remote = baseFilteredPrompts.filter(prompt => prompt.source !== 'MIDCODE Studio');
     return [...local, ...seededShuffle(remote, seed)];`);
+
+const galleryCard = 'frontend/src/components/prompt-gallery/PromptGallerySubcomponents.tsx';
+await replace(galleryCard, '<div className="p-3 space-y-2">', '<div className="studio-gallery-summary p-3 space-y-2">');
+await replace(galleryCard, '          onClick={onShowDetail}\n          title={prompt.title}', '          title={prompt.title}');
+await replace(galleryCard, '          {prompt.title}\n        </h3>', '          <button type="button" onClick={onShowDetail}>{prompt.title}</button>\n        </h3>');
