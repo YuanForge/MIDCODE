@@ -216,6 +216,7 @@ await replace(settingsFile, "import {\n  Check,",
   "import {\n  BookOpen,\n  ChevronRight,\n  LibraryBig,\n  ShieldCheck,\n  Check,");
 await replace(settingsFile, '<TabsContent value="about" className=', '<TabsContent data-studio-about="" value="about" className=');
 await replace(settingsFile, '<TabsContent value="backup" className=', '<TabsContent data-studio-backup="" value="backup" className=');
+await replace(settingsFile, '<h3 className="text-lg font-medium">{platformName}', '<h2 className="text-lg font-semibold">{t("settings.aboutTab")}</h2><h3 className="text-lg font-medium">{platformName}');
 await replace(settingsFile, '<h3 className="text-lg font-medium">{platformName}', '<h3 className="studio-about-brand"><img src="/studio-preview/icon-192.png" alt="" width={56} height={56} />{platformName}');
 for (const [key, icon] of Object.entries({usage: 'BookOpen', dataSources: 'Database', privacy: 'ShieldCheck', references: 'LibraryBig'})) {
   const label = "{t('settings." + key + "')}";
