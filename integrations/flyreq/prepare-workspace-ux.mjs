@@ -262,3 +262,10 @@ await replace(gifWorkspace, '<div className="studio-gif-editor">', '<StudioGifNa
 await replace(gifParams, 'type="file"', 'id="studio-gif-reference" type="file"');
 await replace(gifParams, '<Textarea', '<Textarea id="studio-gif-prompt"');
 await replace(gifReview, '<header className=', '<header id="studio-gif-review" tabIndex={-1} className=');
+
+const agentWorkspace = 'frontend/src/components/agent/AgentChatWorkspace.tsx';
+await replace(agentWorkspace, '<div className="border-t border-border p-3 pt-2">', '<div className="studio-agent-composer border-t border-border p-3 pt-2">');
+await replace(agentWorkspace, "'flex items-center gap-2 rounded-xl border bg-background px-2 py-1.5 transition-colors'", "'studio-agent-entry flex items-center gap-2 rounded-xl border bg-background px-2 py-1.5 transition-colors'");
+await replace(agentWorkspace, '<div className="mt-2 flex flex-wrap items-center gap-1.5">', '<div className="studio-agent-tools mt-2 flex flex-wrap items-center gap-1.5">');
+await replace(agentWorkspace, 'title={t(\'agentWorkspace.send\')}', 'data-agent-send="" title={t(\'agentWorkspace.send\')}');
+await replace(agentWorkspace, '<ArrowUp className="h-4 w-4" />', '<ArrowUp className="h-4 w-4" /><span className="studio-agent-send-label">{t(\'agentWorkspace.send\')}</span>');
