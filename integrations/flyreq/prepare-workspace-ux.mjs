@@ -463,17 +463,6 @@ await replace(settingsFile, '  const [backupProgress, setBackupProgress]', `  co
   useEffect(() => { if (!isOpen) setSettingsTab('models'); }, [isOpen]);
   const [backupProgress, setBackupProgress]`);
 await replace(settingsFile, '<Tabs defaultValue="models"', '<Tabs value={settingsTab} onValueChange={value => setSettingsTab(String(value))}');
-await replace(settingsFile, '<TabsContent data-studio-backup=""', `{settingsTab === 'backup' && <nav className="studio-backup-nav" aria-label={t('settings.title')}>
-            {([
-              ['models', t('settings.modelsTab'), ImageIcon],
-              ['backup', t('settings.backupTab'), Database],
-              ['about', t('settings.aboutTab'), Info],
-            ] as const).map(([value, label, Icon]) =>
-              <button type="button" key={value} aria-current={settingsTab === value ? 'page' : undefined}
-                onClick={() => setSettingsTab(value)}><Icon size={18} />{label}</button>)}
-          </nav>}
-          <TabsContent data-studio-backup=""`);
-
 await replace(galleryFile, 'import { studioGalleryExamples }', 'import { studioGalleryCategories, studioGalleryExamples }');
 await replace(galleryFile, 'useState<string[]>(DEFAULT_CATEGORIES)', 'useState<string[]>(() => [...new Set([...DEFAULT_CATEGORIES, ...studioGalleryCategories])])');
 await replace(galleryFile, 'setCategories(result.categories);', 'setCategories([...new Set([...result.categories, ...studioGalleryCategories])]);');
