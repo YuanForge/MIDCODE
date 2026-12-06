@@ -103,3 +103,18 @@ await replace(videoFile, '<div data-testid="video-parameter-grid"', `<div classN
                     <details className="studio-advanced"><summary>{locale === 'en' ? 'Advanced settings' : '高级设置'}</summary><div data-testid="video-parameter-grid"`);
 await replace(videoFile, '</Popover>\n                    </div>\n                  </div>\n                </div>', '</Popover>\n                    </div>\n                  </div>\n                </div></details>');
 await replace(videoFile, '<ArrowUp className="size-5" />}</Button>', "<span>{t('video.generate')}</span>}</Button>");
+const fs = await import('node:fs/promises');
+await fs.cp(new URL('./showcase/', import.meta.url), resolve(root, 'frontend/public/showcase'), { recursive: true });
+await fs.copyFile(new URL('./StudioSamples.tsx', import.meta.url), resolve(root, 'frontend/src/components/StudioSamples.tsx'));
+await replace(videoFile, "import { useCallback", "import { StudioSamples } from './StudioSamples';\nimport { useCallback");
+await replace(videoFile, '<div className="studio-empty-preview"><span>{t(\'video.emptyHistory\')}</span></div>', "<StudioSamples english={locale === 'en'} />");
+await replace(videoFile, '<div className="space-y-3 p-3">\n              {job.batchId',
+  `<details className="studio-job-info" open={job.status !== 'completed' || undefined}>
+              <summary className="studio-caption"><b>{job.prompt || job.modelName}</b>
+                {job.status === 'completed' && <small>{locale === 'en' ? 'Completed' : '已完成'}</small>}
+              </summary>
+              <div className="space-y-3 p-3">
+              {job.batchId`);
+await replace(videoFile, '            </div>\n          </article>', '            </div></details>\n          </article>');
+await replace(videoFile, '<PromptSubmissionShortcutMenu value={submissionShortcut}', '<details className="studio-tools"><summary aria-label={locale === \'en\' ? \'Prompt tools\' : \'提示词工具\'}>•••</summary><div><PromptSubmissionShortcutMenu value={submissionShortcut}');
+await replace(videoFile, '<Button type="button" size="icon" onClick={() => void handleSubmit()}', '</div></details><Button type="button" size="icon" onClick={() => void handleSubmit()}');
