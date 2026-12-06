@@ -828,3 +828,15 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
     border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:translateY(-2px) rotate(45deg);
   }
 }
+@media (min-width:1280px) {
+  .studio-shell [data-studio-page=reverse-prompt] {
+    padding:clamp(32px,6.48vh,70px) clamp(6px,.55vw,12px) 12px;
+  }
+  [data-studio-page=reverse-prompt] .xl\:grid { grid-template-columns:minmax(0,40.65%) minmax(0,1fr); gap:1.15vw; }
+  [data-studio-page=reverse-prompt] .studio-reverse-input > h2 { padding:clamp(20px,3.1vh,32px) 1.45vw 0; font-size:clamp(20px,1.55vw,28px); }
+  [data-studio-page=reverse-prompt] .studio-reverse-input > .p-4 { padding:1.1vw 1.45vw; }
+  [data-studio-page=reverse-prompt] .studio-reverse-controls { padding:4px 1.45vw 2.8vh; gap:1.65vh 12px; }
+  [data-studio-page=reverse-prompt] .studio-reverse-controls button { min-height:clamp(36px,5.8vh,56px); }
+  [data-studio-page=reverse-prompt] .studio-reverse-controls button:is([title="开始反推提示词"],[title="停止反推"]) { height:clamp(48px,7vh,70px); }
+  [data-studio-page=reverse-prompt] .studio-reverse-empty { min-height:78.5vh; }
+}
