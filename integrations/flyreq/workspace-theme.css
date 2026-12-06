@@ -387,7 +387,21 @@ body { background: radial-gradient(ellipse at top left, color-mix(in srgb,var(--
   border-radius: 12px;
 }
 @media (min-width: 1024px) {
-  [data-studio-settings]:has([data-studio-about]:not([hidden])) { max-width: min(850px,80vw); }
+  [data-studio-settings]:has([data-studio-about]:not([hidden])) {
+    max-width: min(858px,80vw); height: min(650px,86vh);
+  }
+  [data-studio-settings]:has([data-studio-backup]:not([hidden])) {
+    width: min(77.3vw,1440px); height: min(77vh,820px); top: 53.2%;
+  }
+  [data-studio-settings]:has([data-studio-backup]:not([hidden])) [data-slot=tabs] {
+    display: grid; grid-template-columns: clamp(160px,15.7vw,270px) minmax(0,1fr); overflow: hidden;
+  }
+  [data-studio-settings]:has([data-studio-backup]:not([hidden])) [role=tablist] {
+    height: 100%; padding: 12px; flex-direction: column; align-items: stretch; justify-content: flex-start;
+    background: var(--studio-panel); border-right: 1px solid var(--border);
+  }
+  [data-studio-settings]:has([data-studio-backup]:not([hidden])) [role=tab] { justify-content: flex-start; }
+  [data-studio-settings] [data-studio-backup] { min-width: 0; }
   [data-studio-about] > div { padding-inline: clamp(12px,3vw,60px); }
 }
 @media (min-width: 1024px) {
