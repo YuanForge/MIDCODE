@@ -24,7 +24,7 @@ Authorization: Bearer <机器人专用密钥>
   "end_at": "2026-11-17T00:00:00+08:00",
   "as_of": "2026-11-17T09:00:00Z",
   "is_partial": false,
-  "accounting_basis": "ledger_created_at_net_spend",
+  "accounting_basis": "request_attributed_net_spend",
   "limit": 10,
   "count": 1,
   "items": [
@@ -37,9 +37,9 @@ Authorization: Bearer <机器人专用密钥>
 
 ## 消费口径
 
-与后台今日 Top 10 榜单一致，按账单记录的北京时间自然日 `[00:00,次日00:00)` 计算：`charge + hold + settle - refund`，包括通用和模型专属积分消费；充值、人工调账、转赠不计入。只返回净消费大于零且用户记录仍存在的账号，不限定是否绑定 QQ，也不排除已停用账号当天已有的消费。
+与后台今日 Top 10 榜单一致，按原请求归属的北京时间自然日 `[00:00,次日00:00)` 计算：`charge + hold + settle - refund`，包括通用和模型专属积分消费；充值、人工调账、转赠不计入。只返回净消费大于零且用户记录仍存在的账号，不限定是否绑定 QQ，也不排除已停用账号当天已有的消费。
 
-跨天退款计入退款发生日。这与个人 `financial-summary` 按原请求归属日期汇总的口径不同，因此不能保证榜单数值总与该接口的昨日消费相同。今天 `is_partial: true` 表示当天未结束；查询结果实时计算，迟到的账单可能更新历史结果。`as_of` 为请求开始时间，不是不可变结算快照。
+跨天退款冲回原请求归属日。今天 `is_partial: true` 表示当天未结束；查询读取与用户首页和后台共用的每日汇总，迟到的账单可能更新历史结果。`as_of` 为请求开始时间，不是不可变结算快照。
 
 HTTP 状态：200 成功（包括空榜）；400 日期错误；401 无效凭据；503 认证或统计暂不可用。响应 `Cache-Control: no-store`。
 

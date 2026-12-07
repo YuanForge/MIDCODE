@@ -11,20 +11,12 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Match the admin dashboard: net ledger spending on the selected Beijing day.
-// Keep the timestamp column unwrapped so the date-range index can be used.
-const botDailyLeaderboardQuery = `WITH spending AS (
- SELECT user_id,
- SUM(CASE WHEN type='refund' THEN -credits ELSE credits END) AS consumed
- FROM billing_transactions
- WHERE created_at >= $1 AND created_at < $2
- AND type IN ('charge','hold','settle','refund')
- GROUP BY user_id
- HAVING SUM(CASE WHEN type='refund' THEN -credits ELSE credits END) > 0
-), ranked AS (
- SELECT u.id AS user_id, COALESCE(u.username,'') AS username, s.consumed
- FROM spending s JOIN users u ON u.id=s.user_id
- ORDER BY s.consumed DESC, u.id ASC LIMIT 10
+// Rank the same request-attributed daily credits as the user and admin dashboards.
+const botDailyLeaderboardQuery = `WITH ranked AS (
+ SELECT u.id AS user_id, COALESCE(u.username,'') AS username, d.credits AS consumed
+ FROM dashboard_credit_daily d JOIN users u ON u.id=d.user_id
+ WHERE d.day=$1::date AND d.credits > 0
+ ORDER BY d.credits DESC, u.id ASC LIMIT 10
 )
 SELECT r.user_id,r.username,r.consumed,q.qq
 FROM ranked r LEFT JOIN user_qq_bindings q ON q.user_id=r.user_id
@@ -66,7 +58,7 @@ func BotDailyLeaderboard(c *gin.Context) {
 		return
 	}
 	rows, err := db.Engine.DB().QueryContext(ctx, botDailyLeaderboardQuery,
-		start.Format("2006-01-02 15:04:05"), end.Format("2006-01-02 15:04:05"))
+		start.Format("2006-01-02"))
 	if err != nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "排行榜暂不可用，请稍后重试"})
 		return
@@ -96,6 +88,6 @@ func BotDailyLeaderboard(c *gin.Context) {
 		"date": start.Format("2006-01-02"), "timezone": "Asia/Shanghai", "currency": "CNY",
 		"start_at": start, "end_at": end, "as_of": now.UTC(), "is_partial": now.Before(end),
 		"limit": 10, "count": len(items), "items": items,
-		"accounting_basis": "ledger_created_at_net_spend",
+		"accounting_basis": "request_attributed_net_spend",
 	})
 }
