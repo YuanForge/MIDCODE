@@ -246,11 +246,11 @@ func loadAPIKeySpendStats(userID int64) (map[int64]apiKeySpendStats, error) {
  SELECT api_key_id,day,credits AS amount FROM key_spend_base WHERE user_id=?
  UNION ALL SELECT api_key_id,day,credits FROM key_spend_changes WHERE user_id=?
  UNION ALL SELECT api_key_id,day,amount FROM legacy WHERE api_key_id>0
- ) SELECT api_key_id,sum(amount) AS total_consumed,coalesce(sum(amount) FILTER(WHERE day=?::date),0) AS today_consumed
+ ) SELECT api_key_id,sum(amount) AS total_consumed
  FROM amounts WHERE EXISTS(SELECT 1 FROM key_spend_ready) GROUP BY api_key_id
- UNION ALL SELECT -1,0,0 WHERE NOT EXISTS(SELECT 1 FROM key_spend_ready)`, userID, userID, userID, todayStart.Format("2006-01-02"))
+ UNION ALL SELECT -1,0 WHERE NOT EXISTS(SELECT 1 FROM key_spend_ready)`, userID, userID, userID)
 	if err != nil || (len(rows) == 1 && rows[0]["api_key_id"] == "-1") {
-		rows, err = rawAPIKeySpend(userID, todayStart, todayEnd)
+		rows, err = rawAPIKeySpend(userID)
 	}
 	if err != nil {
 		return nil, err
@@ -262,19 +262,52 @@ func loadAPIKeySpendStats(userID int64) (map[int64]apiKeySpendStats, error) {
 			continue
 		}
 		total := parseInt64Field(row, "total_consumed")
-		today := parseInt64Field(row, "today_consumed")
+
 		if total < 0 {
 			total = 0
 		}
-		if today < 0 {
-			today = 0
+
+		stats[keyID] = apiKeySpendStats{TotalConsumed: total}
+	}
+	daily, err := db.Engine.QueryString(requestDayKeySpendSQL, userID, todayStart, todayEnd, userID, todayStart, todayStart)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range daily {
+		keyID := parseInt64Field(row, "api_key_id")
+		if keyID <= 0 {
+			continue
 		}
-		stats[keyID] = apiKeySpendStats{TotalConsumed: total, TodayConsumed: today}
+		v := stats[keyID]
+		v.TodayConsumed = max(int64(0), parseInt64Field(row, "today_consumed"))
+		stats[keyID] = v
 	}
 	return stats, nil
 }
 
-func rawAPIKeySpend(userID int64, todayStart, todayEnd time.Time) ([]map[string]string, error) {
+// Attribute each request to the first charge day, including later refunds.
+const requestDayKeySpendSQL = `WITH today AS MATERIALIZED (
+ SELECT corr_id, api_key_id, type, credits, created_at
+ FROM billing_transactions
+ WHERE user_id=? AND created_at>=? AND created_at<? AND type IN ('charge','hold','settle','refund')
+), history AS (
+ SELECT * FROM today UNION ALL
+ SELECT b.corr_id,b.api_key_id,b.type,b.credits,b.created_at
+ FROM (SELECT DISTINCT corr_id FROM today WHERE corr_id<>'') r
+ JOIN billing_transactions b ON b.user_id=? AND b.corr_id=r.corr_id AND b.corr_id<>''
+ WHERE b.created_at<? AND b.type IN ('charge','hold','settle','refund')
+), requests AS (
+ SELECT corr_id, COALESCE(MIN(created_at) FILTER (WHERE type<>'refund'),MIN(created_at)) AS usage_at,
+        MAX(api_key_id) FILTER (WHERE type<>'refund' AND api_key_id>0) AS request_key
+ FROM history WHERE corr_id<>'' GROUP BY corr_id
+)
+SELECT CASE WHEN h.api_key_id>0 THEN h.api_key_id WHEN h.type='refund' THEN r.request_key END AS api_key_id,
+       SUM(CASE WHEN h.type='refund' THEN -h.credits ELSE h.credits END) AS today_consumed
+FROM history h LEFT JOIN requests r ON r.corr_id=h.corr_id
+WHERE COALESCE(r.usage_at,h.created_at)>=?
+GROUP BY 1`
+
+func rawAPIKeySpend(userID int64) ([]map[string]string, error) {
 	return db.Engine.QueryString(`
 		WITH corr_keys AS (
 			SELECT corr_id, MAX(api_key_id) AS api_key_id
@@ -297,18 +330,10 @@ func rawAPIKeySpend(userID int64, todayStart, todayEnd time.Time) ([]map[string]
 			COALESCE(SUM(CASE
 				WHEN type IN (`+consumptionTransactionTypes+`) THEN credits
 				WHEN type = 'refund' THEN -credits
-				ELSE 0 END), 0) AS total_consumed,
-			COALESCE(SUM(CASE
-				WHEN created_at >= ? AND created_at < ? THEN
-					CASE
-						WHEN type IN (`+consumptionTransactionTypes+`) THEN credits
-						WHEN type = 'refund' THEN -credits
-						ELSE 0
-					END
-				ELSE 0 END), 0) AS today_consumed
+				ELSE 0 END), 0) AS total_consumed
 		FROM attributed
 		WHERE stats_api_key_id > 0
-		GROUP BY stats_api_key_id`, userID, userID, userID, todayStart, todayEnd)
+		GROUP BY stats_api_key_id`, userID, userID, userID)
 }
 
 func parseInt64Field(row map[string]string, key string) int64 {
