@@ -22,59 +22,26 @@ func GetAdminStats(c *gin.Context) {
 
 	var todayRow, totalRow sumRow
 
-	todayStart, todayEnd := shanghaiDayRange(time.Now())
-	// revenue = charge(图片/视频/音频一次性扣费) + settle(LLM实际结算) - refund(退款)
-	// cost    = 对应类型的上游成本（refund 抄销对应的预写成本）
-	var ready bool
-	_, _ = db.Engine.Context(c.Request.Context()).SQL("SELECT EXISTS(SELECT 1 FROM admin_billing_ready)").Get(&ready)
-	if ready {
-		var rows []struct {
-			Today                bool
-			Revenue, Cost, Count int64
-		}
-		err := db.Engine.Context(c.Request.Context()).SQL(`SELECT day=?::date AS today,
-        sum(revenue) AS revenue,sum(cost) AS cost,sum(n) AS count FROM admin_billing_daily
-        WHERE kind IN ('charge','settle','hold','refund') GROUP BY 1`, todayStart.Format("2006-01-02")).Find(&rows)
-		if err != nil {
-			c.JSON(500, gin.H{"error": "查询统计失败"})
-			return
-		}
-		for _, r := range rows {
-			totalRow.Revenue += r.Revenue
-			totalRow.Cost += r.Cost
-			totalRow.Count += r.Count
-			if r.Today {
-				todayRow = sumRow{Revenue: r.Revenue, Cost: r.Cost, Count: r.Count}
-			}
-		}
-	} else {
-		db.Engine.SQL(`SELECT
-		COALESCE(SUM(CASE
-			WHEN type IN ('charge','settle','hold') THEN credits
-			WHEN type = 'refund' THEN -credits
-			ELSE 0 END),0) AS revenue,
-		COALESCE(SUM(CASE
-			WHEN type IN ('charge','settle','hold') THEN cost
-			WHEN type = 'refund' THEN -cost
-			ELSE 0 END),0) AS cost,
-		COUNT(*) AS count
-	FROM billing_transactions
-	WHERE type IN ('charge','settle','hold','refund') AND created_at >= ? AND created_at < ?`, todayStart, todayEnd).Get(&todayRow)
-
-		db.Engine.SQL(`SELECT
-		COALESCE(SUM(CASE
-			WHEN type IN ('charge','settle','hold') THEN credits
-			WHEN type = 'refund' THEN -credits
-			ELSE 0 END),0) AS revenue,
-		COALESCE(SUM(CASE
-			WHEN type IN ('charge','settle','hold') THEN cost
-			WHEN type = 'refund' THEN -cost
-			ELSE 0 END),0) AS cost,
-		COUNT(*) AS count
-	FROM billing_transactions
-	WHERE type IN ('charge','settle','hold','refund')`).Get(&totalRow)
+	todayStart, _ := shanghaiDayRange(time.Now())
+	var rows []struct {
+		Today                bool
+		Revenue, Cost, Count int64
 	}
-
+	err := db.Engine.Context(c.Request.Context()).SQL(`SELECT day=?::date AS today,
+ SUM(credits) AS revenue, SUM(cost) AS cost, SUM(entries) AS count
+ FROM dashboard_credit_daily GROUP BY 1`, todayStart.Format("2006-01-02")).Find(&rows)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询统计失败"})
+		return
+	}
+	for _, r := range rows {
+		totalRow.Revenue += r.Revenue
+		totalRow.Cost += r.Cost
+		totalRow.Count += r.Count
+		if r.Today {
+			todayRow = sumRow{Revenue: r.Revenue, Cost: r.Cost, Count: r.Count}
+		}
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"channels":        totalChannels,
 		"active_channels": activeChannels,
@@ -113,29 +80,10 @@ func GetAdminStatsTrend(c *gin.Context) {
 	var rows []dayRow
 	todayStart, todayEnd := shanghaiDayRange(time.Now())
 	trendStart := todayStart.AddDate(0, 0, -(days - 1))
-	// created_at stores local wall time (timestamp without time zone), as in user statistics.
-	query := `
-SELECT
-  to_char(created_at, 'YYYY-MM-DD') AS day,
-  COALESCE(SUM(CASE WHEN type IN ('charge','settle','hold') THEN credits WHEN type='refund' THEN -credits ELSE 0 END),0) AS revenue,
-  COALESCE(SUM(CASE WHEN type IN ('charge','settle','hold') THEN cost WHEN type='refund' THEN -cost ELSE 0 END),0) AS cost,
-  COUNT(*) AS calls
-FROM billing_transactions
-WHERE type IN ('charge','settle','hold','refund')
-  AND created_at >= ? AND created_at < ?
-GROUP BY day
-ORDER BY day ASC
-`
 	ctx := c.Request.Context()
-	var ready bool
-	_, _ = db.Engine.Context(ctx).SQL("SELECT EXISTS(SELECT 1 FROM admin_billing_ready)").Get(&ready)
-	if ready {
-		query = `SELECT to_char(day,'YYYY-MM-DD') AS day, sum(revenue) AS revenue,
-                       sum(cost) AS cost, sum(n) AS calls
-                FROM admin_billing_daily
-                WHERE kind IN ('charge','settle','hold','refund') AND day >= ?::date AND day < ?::date
-                GROUP BY admin_billing_daily.day ORDER BY admin_billing_daily.day`
-	}
+	query := `SELECT to_char(day,'YYYY-MM-DD') AS day,SUM(credits) AS revenue,
+ SUM(cost) AS cost,SUM(entries) AS calls FROM dashboard_credit_daily
+ WHERE day >= ?::date AND day < ?::date GROUP BY day ORDER BY day`
 	if err := db.Engine.Context(ctx).SQL(query, trendStart.Format("2006-01-02"), todayEnd.Format("2006-01-02")).Find(&rows); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询趋势失败"})
 		return
