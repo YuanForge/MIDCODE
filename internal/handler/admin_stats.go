@@ -186,22 +186,16 @@ func GetAdminStatsTop(c *gin.Context) {
 
 	var topUsers, topModels, topChannels []topRow
 
-	db.Engine.SQL(`
+	if err := db.Engine.Context(c.Request.Context()).SQL(`
 SELECT u.id::text AS id, COALESCE(u.username, u.email::text, u.id::text) AS name,
-       COALESCE(SUM(CASE
-           WHEN bt.type IN ('charge','settle','hold') THEN bt.credits
-           WHEN bt.type = 'refund' THEN -bt.credits
-           ELSE 0 END),0)::float8 / 1000000 AS value
-FROM billing_transactions bt
-JOIN users u ON u.id = bt.user_id
-WHERE bt.type IN ('charge','settle','hold','refund')
-  AND bt.created_at >= ? AND bt.created_at < ?
-GROUP BY u.id, u.username, u.email
-HAVING COALESCE(SUM(CASE
-           WHEN bt.type IN ('charge','settle','hold') THEN bt.credits
-           WHEN bt.type = 'refund' THEN -bt.credits
-           ELSE 0 END),0) > 0
-ORDER BY value DESC LIMIT 10`, todayStart, todayEnd).Find(&topUsers)
+       d.credits::float8 / 1000000 AS value
+FROM dashboard_credit_daily d
+JOIN users u ON u.id = d.user_id
+WHERE d.day = ?::date AND d.credits > 0
+ORDER BY d.credits DESC, u.id LIMIT 10`, todayStart.Format("2006-01-02")).Find(&topUsers); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询用户消耗排行失败"})
+		return
+	}
 
 	db.Engine.SQL(`
 SELECT COALESCE(ll.model,'(unknown)') AS id, COALESCE(ll.model,'(unknown)') AS name,
