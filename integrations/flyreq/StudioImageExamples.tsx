@@ -2,14 +2,14 @@ import { getImageSrc, getStoredJobDisplayPrompt, type StoredJob } from '@/lib/jo
 import { resolveStoredImageRef } from '@/lib/image-downloader';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, Clock3, Download, Maximize2 } from 'lucide-react';
+import { ChevronRight, Clock3, Download, Maximize2, Sparkles } from 'lucide-react';
 import { HistoryImagePreview } from '@/components/workspace/results/HistoryImagePreview';
 import { useI18n } from '@/components/LanguageProvider';
 
 const examples = [
-  { src: 'forest-cabin.webp', zh: '林间小屋', en: 'Forest cabin' },
-  { src: 'image-examples/alpine-sunset.webp', zh: '湖畔日落', en: 'Alpine sunset' },
-  { src: 'image-examples/mountain-lake.webp', zh: '雪山湖泊', en: 'Mountain lake' },
+  { src: 'forest-cabin.webp', zh: '林间小屋 · 清晨薄雾中的木屋与光影', en: 'Forest cabin in morning mist' },
+  { src: 'image-examples/alpine-sunset.webp', zh: '湖畔日落 · 雪山与金色晚霞倒影', en: 'Alpine sunset reflection' },
+  { src: 'image-examples/mountain-lake.webp', zh: '雪山湖泊 · 澄澈冰川湖与松林', en: 'Glacial mountain lake' },
 ];
 
 type Preview = { src: string; zh: string; en: string };
@@ -22,7 +22,7 @@ export function StudioImageExamples({ jobs, onShowHistory }: { jobs?: StoredJob[
     const urls: string[] = [];
     const refs = jobs.filter(job => job.status === 'completed').flatMap(job =>
       (job.images ?? (job.imageData ? [job.imageData] : [])).map((image, index) => ({ job, image, index }))
-    ).slice(0, 7);
+    ).slice(0, 12);
     void Promise.all(refs.map(async ({ job, image, index }) => {
       const resolved = await resolveStoredImageRef(job.id, image, index).catch(() => ({ image, blobUrl: undefined }));
       if (resolved.blobUrl) {
@@ -41,26 +41,66 @@ export function StudioImageExamples({ jobs, onShowHistory }: { jobs?: StoredJob[
   const [previewOpen, setPreviewOpen] = useState(false);
   const language = locale === 'en' ? 'en' : 'zh';
   const current = items[selected] ?? items[0];
-  const gallery = <section className="studio-image-examples">
-    {current && <div className="studio-example-stage">
-      <img className="studio-image-preview" src={assetUrl(current)} alt={current[language]} />
-      <div className="studio-example-actions">
-        <a href={assetUrl(current)} download aria-label={language === 'en' ? 'Download example image' : '下载示例图片'}><Download size={18}/></a>
-        <button type="button" onClick={() => setPreviewOpen(true)} aria-label={language === 'en' ? 'Expand example image' : '放大示例图片'}><Maximize2 size={18}/></button>
+
+  return (
+    <section className="studio-image-examples">
+      {current && (
+        <div className="studio-example-stage">
+          <img className="studio-image-preview" src={assetUrl(current)} alt={current[language]} />
+          <div className="studio-example-actions">
+            <a href={assetUrl(current)} download aria-label={language === 'en' ? 'Download image' : '下载图片'} title={language === 'en' ? 'Download' : '下载'}>
+              <Download size={16} />
+            </a>
+            <button type="button" onClick={() => setPreviewOpen(true)} aria-label={language === 'en' ? 'Expand image' : '放大查看'} title={language === 'en' ? 'Fullscreen' : '放大查看'}>
+              <Maximize2 size={16} />
+            </button>
+          </div>
+          {current[language] && (
+            <div className="studio-stage-caption">
+              {!jobs && <span className="studio-stage-tag">{language === 'en' ? 'Sample' : '示例'}</span>}
+              <span>{current[language]}</span>
+            </div>
+          )}
+        </div>
+      )}
+      {current && previewOpen && createPortal(
+        <HistoryImagePreview
+          images={items.map(assetUrl)}
+          alt={current[language]}
+          initialIndex={items.indexOf(current)}
+          onIndexChange={setSelected}
+          onClose={() => setPreviewOpen(false)}
+        />,
+        document.body,
+      )}
+      <div className="studio-gallery-dock">
+        <header>
+          <h2>
+            {jobs ? <Clock3 size={15} /> : <Sparkles size={15} />}
+            <span>{jobs ? (language === 'en' ? 'History' : '历史记录') : (language === 'en' ? 'Featured samples' : '示例作品')}</span>
+            {items.length > 0 && <small className="studio-gallery-count">{items.length}</small>}
+          </h2>
+          {onShowHistory && (
+            <button type="button" onClick={onShowHistory}>
+              {language === 'en' ? 'All history' : '全部记录'}
+              <ChevronRight size={15} />
+            </button>
+          )}
+        </header>
+        <div className="studio-example-strip">
+          {items.map((example, index) => (
+            <button
+              key={index}
+              type="button"
+              aria-label={example[language]}
+              aria-pressed={current === example}
+              onClick={() => setSelected(index)}
+            >
+              <img src={assetUrl(example)} alt="" />
+            </button>
+          ))}
+        </div>
       </div>
-    </div>}
-    {current && previewOpen && createPortal(<HistoryImagePreview images={items.map(assetUrl)}
-      alt={current[language]} initialIndex={items.indexOf(current)} onIndexChange={setSelected} onClose={() => setPreviewOpen(false)} />, document.body)}
-    {jobs && <header><h2><Clock3 size={17}/>{jobs ? (language === 'en' ? 'History' : '历史记录') : (language === 'en' ? 'Example images' : '示例图片')}</h2>
-      {onShowHistory && <button type="button" onClick={onShowHistory}>{language === 'en' ? 'All history' : '全部记录'}<ChevronRight size={16}/></button>}</header>}
-    <div className="studio-example-strip">{items.map((example, index) =>
-      <button key={index} type="button" aria-label={example[language]} aria-pressed={current === example} onClick={() => setSelected(index)}>
-        <img src={assetUrl(example)} alt="" />
-      </button>)}</div>
-  </section>;
-  if (jobs) return gallery;
-  return <details className="studio-example-pip" open>
-    <summary>{language === 'en' ? 'Example images' : '示例图片'}<ChevronRight size={16} aria-hidden="true" /></summary>
-    {gallery}
-  </details>;
+    </section>
+  );
 }
