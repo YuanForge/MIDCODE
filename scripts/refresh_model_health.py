@@ -1,5 +1,6 @@
 """Refresh the shared seven-day model health snapshot using the API database configuration."""
 import argparse
+import os
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -11,7 +12,10 @@ parser.add_argument("config", type=Path)
 parser.add_argument("query", type=Path)
 args = parser.parse_args()
 db = yaml.safe_load(args.config.read_text())["db"]
-connection = psycopg2.connect(**{k: db[k] for k in ("host", "port", "dbname", "user", "password")}, connect_timeout=8)
+params = {k: db[k] for k in ("host", "port", "dbname", "user", "password")}
+if os.environ.get("MODEL_HEALTH_DB_PORT"):
+    params["port"] = int(os.environ["MODEL_HEALTH_DB_PORT"])
+connection = psycopg2.connect(**params, connect_timeout=8)
 with connection, connection.cursor() as cursor:
     cursor.execute("SET LOCAL statement_timeout='90s'")
     cursor.execute("SELECT pg_try_advisory_xact_lock(19757175)")

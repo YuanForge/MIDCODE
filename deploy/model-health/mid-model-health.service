@@ -6,4 +6,5 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 Environment=TZ=Asia/Shanghai
+EnvironmentFile=-/etc/default/mid-model-health
 ExecStart=/usr/bin/python3 /opt/midcode-model-health/refresh_model_health.py /opt/midcode/config.yaml /opt/midcode-model-health/model_availability_query.sql
