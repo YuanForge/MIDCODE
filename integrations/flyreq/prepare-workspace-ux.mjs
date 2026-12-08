@@ -58,8 +58,9 @@ const shellFile = 'frontend/src/components/workspace/WorkspaceShell.tsx';
 const videoFile = 'frontend/src/components/VideoGenerationWorkspace.tsx';
 await replace(shellFile, "import { Tabs, TabsContent }", "import { Image as ImageIcon, SquarePlay, Infinity as CanvasIcon, FolderClosed } from 'lucide-react';\nimport { Tabs, TabsContent }");
 await replace(shellFile, 'className="relative min-h-0 flex-1 gap-3 lg:flex-row"', 'className="studio-shell relative min-h-0 flex-1 gap-3"');
+await replace('frontend/src/app/layout.tsx', "'theme-color': '#1a1a2e',", "'theme-color': '#0f766e',");
 await replace(shellFile, '<WorkspaceModeTabs', `<nav className="studio-topbar" aria-label={t('navigation.menu')}>
-              <strong>MIDCODE Studio</strong>
+              <strong className="studio-brand"><img src="/studio-preview/favicon.png" alt="" width={30} height={30} /><span>MIDCODE Studio</span></strong>
               {(['image-generation','video-generation','canvas','assets'] as const).map((value, i) => {
                 const Icon = [ImageIcon, SquarePlay, CanvasIcon, FolderClosed][i];
                 return (
