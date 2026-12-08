@@ -28,6 +28,6 @@ await replace('frontend/src/lib/i18n.ts', "return `/${parts.join('/')}/`;", "ret
 await replace('frontend/src/app/layout.tsx', "window.location.pathname.split('/').filter(Boolean)", "window.location.pathname.split('/').filter(Boolean).filter(part => part !== 'studio-preview')");
 for (const file of ['frontend/src/app/layout.tsx', 'frontend/src/components/BrandProvider.tsx']) {
   const full = path.join(root, file), source = await fs.readFile(full, 'utf8');
-  await fs.writeFile(full, source.replaceAll("'/favicon.png'", "'/studio-preview/favicon.png'").replaceAll("'/icon-192.png'", "'/studio-preview/icon-192.png'").replaceAll("'/icon-512.png'", "'/studio-preview/icon-512.png'"));
+  await fs.writeFile(full, source.replaceAll("'/favicon.png'", "'/studio-preview/favicon.png?v=midcode'").replaceAll("'/icon-192.png'", "'/studio-preview/icon-192.png?v=midcode'").replaceAll("'/icon-512.png'", "'/studio-preview/icon-512.png?v=midcode'"));
 }
 console.log('MIDCODE integration prepared');

@@ -60,7 +60,7 @@ await replace(shellFile, "import { Tabs, TabsContent }", "import { Image as Imag
 await replace(shellFile, 'className="relative min-h-0 flex-1 gap-3 lg:flex-row"', 'className="studio-shell relative min-h-0 flex-1 gap-3"');
 await replace('frontend/src/app/layout.tsx', "'theme-color': '#1a1a2e',", "'theme-color': '#0f766e',");
 await replace(shellFile, '<WorkspaceModeTabs', `<nav className="studio-topbar" aria-label={t('navigation.menu')}>
-              <strong className="studio-brand"><img src="/studio-preview/favicon.png" alt="" width={30} height={30} /><span>MIDCODE Studio</span></strong>
+              <strong className="studio-brand"><img src="/studio-preview/icon-192.png?v=midcode" alt="" width={32} height={32} /><span>MIDCODE Studio</span></strong>
               {(['image-generation','video-generation','canvas','assets'] as const).map((value, i) => {
                 const Icon = [ImageIcon, SquarePlay, CanvasIcon, FolderClosed][i];
                 return (
@@ -217,7 +217,7 @@ await replace(settingsFile, "import {\n  Check,",
 await replace(settingsFile, '<TabsContent value="about" className=', '<TabsContent data-studio-about="" value="about" className=');
 await replace(settingsFile, '<TabsContent value="backup" className=', '<TabsContent data-studio-backup="" value="backup" className=');
 await replace(settingsFile, '<h3 className="text-lg font-medium">{platformName}', '<h2 className="text-lg font-semibold">{t("settings.aboutTab")}</h2><h3 className="text-lg font-medium">{platformName}');
-await replace(settingsFile, '<h3 className="text-lg font-medium">{platformName}', '<h3 className="studio-about-brand"><img src="/studio-preview/icon-192.png" alt="" width={56} height={56} />{platformName}');
+await replace(settingsFile, '<h3 className="text-lg font-medium">{platformName}', '<h3 className="studio-about-brand"><img src="/studio-preview/icon-192.png?v=midcode" alt="" width={56} height={56} />{platformName}');
 for (const [key, icon] of Object.entries({usage: 'BookOpen', dataSources: 'Database', privacy: 'ShieldCheck', references: 'LibraryBig'})) {
   const label = "{t('settings." + key + "')}";
   await replace(settingsFile,

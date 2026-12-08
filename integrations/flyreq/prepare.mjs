@@ -69,9 +69,9 @@ delete manifest.screenshots;
 await fs.writeFile(manifestFile, JSON.stringify(manifest, null, 2) + '\n');
 const require = createRequire(path.join(root, 'frontend/package.json'));
 const sharp = require('sharp');
-const logoFile = process.env.MIDCODE_STUDIO_LOGO_PATH || fileURLToPath(new URL('./logo.svg', import.meta.url));
-for (const [file, size] of [['favicon.png', 48], ['icon-192.png', 192], ['icon-512.png', 512], ['icon-maskable-512.png', 512]]) {
-  await sharp(logoFile).resize(size, size).png().toFile(path.join(publicDir, file));
+const logoFile = process.env.MIDCODE_STUDIO_LOGO_PATH || fileURLToPath(new URL('./logo.png', import.meta.url));
+for (const [file, size] of [['favicon.png', 64], ['icon-192.png', 192], ['icon-512.png', 512], ['icon-maskable-512.png', 512]]) {
+  await sharp(logoFile).resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toFile(path.join(publicDir, file));
 }
 await fs.copyFile(path.join(root, 'LICENSE'), path.join(publicDir, 'LICENSE.txt'));
 await fs.writeFile(path.join(root, 'MIDCODE-BUILD.json'), JSON.stringify({ upstream, name, api, source }, null, 2) + '\n');
