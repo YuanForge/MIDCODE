@@ -217,6 +217,8 @@ func applyLLMLogPatch(state *llmLogPending, cols []string, patch model.LLMLog) {
 			state.record.Status = patch.Status
 		case "error_msg":
 			state.record.ErrorMsg = patch.ErrorMsg
+		case "failure_detail":
+			state.record.FailureDetail = patch.FailureDetail
 		case "usage":
 			state.record.Usage = patch.Usage
 		case "upstream_status":

@@ -259,6 +259,10 @@ export type AdminCleanupRunResult = AdminCleanupBase & {
 }
 
 export type AdminLog = {
+  failure_detail?: {
+    client_status?: number
+    attempts: Array<{ stage: string; elapsed_ms: number; upstream_status?: number; summary?: string; code?: string; trace_id?: string; ray_id?: string }>
+  }
   id?: number
   user_id?: number
   username?: string

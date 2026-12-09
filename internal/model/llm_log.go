@@ -20,6 +20,7 @@ type LLMLog struct {
 	UpstreamRequest        JSON      `xorm:"jsonb 'upstream_request'" json:"upstream_request"`
 	ClientRequest          JSON      `xorm:"jsonb 'client_request'" json:"client_request,omitempty"`
 	UpstreamStatus         int       `xorm:"default(0) 'upstream_status'" json:"upstream_status"`
+	FailureDetail          JSON      `xorm:"jsonb 'failure_detail'" json:"failure_detail,omitempty"`
 	UpstreamResponse       JSON      `xorm:"jsonb 'upstream_response'" json:"upstream_response,omitempty"`
 	ClientResponse         JSON      `xorm:"jsonb 'client_response'" json:"client_response,omitempty"`
 	Usage                  JSON      `xorm:"jsonb 'usage'" json:"usage,omitempty"`

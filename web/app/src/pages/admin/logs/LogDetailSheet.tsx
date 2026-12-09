@@ -111,6 +111,23 @@ export function LogDetailSheet({
               <Fact label='完成时间'>{formatTime(log.updated_at)}</Fact>
               <Fact label='耗时'>{formatCallDuration(log.latency_ms) ?? '—'}</Fact>
             </dl>
+            {log.failure_detail?.attempts?.length ? (
+              <section className='space-y-3'>
+                <h3 className='text-sm font-medium'>失败诊断</h3>
+                {log.failure_detail.client_status && <p className='text-sm'>客户端 HTTP {log.failure_detail.client_status}</p>}
+                {log.failure_detail.attempts.map((attempt, index) => (
+                  <dl key={index} className='grid grid-cols-2 gap-3 rounded-md border p-3'>
+                    <Fact label={`失败尝试 ${index + 1}`}>{attempt.stage}</Fact>
+                    <Fact label='等待响应'>{attempt.elapsed_ms} ms</Fact>
+                    {attempt.upstream_status && <Fact label='上游 HTTP'>{attempt.upstream_status}</Fact>}
+                    {attempt.code && <Fact label='上游错误码'>{attempt.code}</Fact>}
+                    {attempt.summary && <Fact label='响应摘要' wide>{attempt.summary}</Fact>}
+                    {attempt.trace_id && <Fact label='上游请求 ID' wide>{attempt.trace_id}</Fact>}
+                    {attempt.ray_id && <Fact label='CF-Ray'>{attempt.ray_id}</Fact>}
+                  </dl>
+                ))}
+              </section>
+            ) : null}
             {log.error_msg ? (
               <section className='flex flex-col gap-2'>
                 <h3 className='text-sm font-medium'>错误信息</h3>

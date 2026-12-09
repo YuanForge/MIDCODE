@@ -706,7 +706,28 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 	if poolKey != nil {
 		triedPoolKeyIDs = appendPoolKeyID(triedPoolKeyIDs, poolKey.ID)
 	}
-	sentHeaders, resp, err := sendLLMRequest(c, ch, mappedReq, poolKey, proto, resolvedModel, isStream, responsesOperation)
+	var attempts []model.JSON
+	var headerMS int64
+	sendAttempt := func() (map[string]string, *http.Response, error) {
+		started := time.Now()
+		headers, response, sendErr := sendLLMRequest(c, ch, mappedReq, poolKey, proto, resolvedModel, isStream, responsesOperation)
+		headerMS = time.Since(started).Milliseconds()
+		if sendErr != nil {
+			attempts = append(attempts, model.JSON{"stage": "连接或等待响应", "elapsed_ms": headerMS})
+		}
+		return headers, response, sendErr
+	}
+	defer func() {
+		if len(attempts) == 0 {
+			return
+		}
+		detail := model.JSON{"attempts": attempts}
+		if c.Writer.Written() {
+			detail["client_status"] = c.Writer.Status()
+		}
+		enqueueLLMLogPatch(corrID, []string{"failure_detail"}, model.LLMLog{FailureDetail: detail})
+	}()
+	sentHeaders, resp, err := sendAttempt()
 	persistLLMUpstreamHeaders(corrID, sentHeaders)
 
 	if err == nil && resp != nil {
@@ -717,6 +738,8 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 			if rotErr != nil || newKey == nil {
 				break
 			}
+			body, _ := readLLMUpstreamErrorBody(resp.Body)
+			attempts = append(attempts, upstreamFailureDetail(resp, body, headerMS))
 			resp.Body.Close()
 			poolKey = newKey
 			triedPoolKeyIDs = appendPoolKeyID(triedPoolKeyIDs, newKey.ID)
@@ -729,7 +752,7 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 			proto = attempt.Protocol
 			mappedReq = attempt.Request
 			poolKeyIDVal = newKey.ID // 只有请求准备成功后，后续结算才关联到新号商。
-			sentHeaders, resp, err = sendLLMRequest(c, ch, mappedReq, poolKey, proto, resolvedModel, isStream, responsesOperation)
+			sentHeaders, resp, err = sendAttempt()
 			persistLLMUpstreamHeaders(corrID, sentHeaders)
 			if err != nil {
 				service.RecordChannelError(c.Request.Context(), channelID)
@@ -744,6 +767,8 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 			if rotErr != nil || newKey == nil {
 				break
 			}
+			body, _ := readLLMUpstreamErrorBody(resp.Body)
+			attempts = append(attempts, upstreamFailureDetail(resp, body, headerMS))
 			resp.Body.Close()
 			poolKey = newKey
 			triedPoolKeyIDs = appendPoolKeyID(triedPoolKeyIDs, newKey.ID)
@@ -756,7 +781,7 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 			proto = attempt.Protocol
 			mappedReq = attempt.Request
 			poolKeyIDVal = newKey.ID
-			sentHeaders, resp, err = sendLLMRequest(c, ch, mappedReq, poolKey, proto, resolvedModel, isStream, responsesOperation)
+			sentHeaders, resp, err = sendAttempt()
 			persistLLMUpstreamHeaders(corrID, sentHeaders)
 		}
 	}
@@ -788,6 +813,7 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 
 	if resp.StatusCode != http.StatusOK {
 		bodyErr, _ := readLLMUpstreamErrorBody(resp.Body)
+		attempts = append(attempts, upstreamFailureDetail(resp, bodyErr, headerMS))
 		service.RecordChannelError(c.Request.Context(), channelID)
 
 		// 跑 error_script 识别业务错误（含 fatal=余额不足等永久故障）。
