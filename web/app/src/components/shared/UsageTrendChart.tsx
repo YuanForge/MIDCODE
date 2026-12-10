@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { exactCredits, MICRO_PER_CREDIT } from "@/lib/formatters/credits";
 import type { UsagePoint } from "@/lib/api/user";
 import {
   compact,
@@ -66,6 +67,7 @@ export function UsageTrendChart({
     .join(" ");
   const active =
     hover == null ? null : points[Math.min(hover, points.length - 1)];
+  const activeValue = active && (metric === "credits" ? `${exactCredits(active.credits)} 积分` : `${metricValue(active[metric], metric, true)} ${metric === "requests" ? "次" : "Token"}`);
   const step = Math.max(1, Math.ceil(points.length / (width < 500 ? 4 : 7)));
   return (
     <div ref={container} className="relative min-w-0" data-testid="usage-trend">
@@ -99,7 +101,7 @@ export function UsageTrendChart({
                 fontSize="11"
               >
                 {metric === "credits"
-                  ? `¥${compact.format(value / 1e6)}`
+                  ? `${compact.format(value / MICRO_PER_CREDIT)}`
                   : compact.format(Math.round(value))}
               </text>
             </g>
@@ -194,7 +196,7 @@ export function UsageTrendChart({
             {pointLabel(active.at, bucket, true)}
           </p>
           <p className="mt-1 font-semibold tabular-nums">
-            {metricValue(active[metric], metric, true)}
+            {activeValue}
           </p>
         </div>
       ) : null}
@@ -208,7 +210,7 @@ export function UsageTrendChart({
           aria-label="查看趋势数据点"
           aria-valuetext={
             active
-              ? `${pointLabel(active.at, bucket, true)} ${metricValue(active[metric], metric, true)}`
+              ? `${pointLabel(active.at, bucket, true)} ${activeValue}`
               : undefined
           }
           onChange={(e) => setHover(Number(e.target.value))}

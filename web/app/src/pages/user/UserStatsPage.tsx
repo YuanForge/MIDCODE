@@ -86,10 +86,10 @@ function MetricSwitch({
         if (v) onChange(v as UsageMetric);
       }}
       aria-label={label}
-      className="usage-segment"
+      className="inline-flex flex-wrap gap-1 rounded-lg border bg-muted p-1"
     >
       {metrics.map((m) => (
-        <TogglePrimitive.Item key={m.key} value={m.key}>
+        <TogglePrimitive.Item key={m.key} value={m.key} className="cursor-pointer rounded-md px-3 py-1.5 text-sm text-muted-foreground focus-visible:ring-2 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground">
           {m.label}
         </TogglePrimitive.Item>
       ))}

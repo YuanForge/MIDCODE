@@ -8,9 +8,9 @@ import { formatCredits } from "@/lib/formatters/credits";
 export type UsageMetric = "credits" | "requests" | "total_tokens";
 export type UsagePreset = "today" | "yesterday" | "7d" | "30d" | "custom";
 export const metrics: { key: UsageMetric; label: string }[] = [
-  { key: "credits", label: "消耗" },
+  { key: "credits", label: "积分消耗" },
   { key: "requests", label: "请求数" },
-  { key: "total_tokens", label: "Token" },
+  { key: "total_tokens", label: "Token 消耗" },
 ];
 export const emptyMetrics: UsageMetrics = {
   requests: 0,
