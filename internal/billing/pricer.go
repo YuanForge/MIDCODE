@@ -719,7 +719,12 @@ func countStringLen(v interface{}) int64 {
 		return total
 	case map[string]interface{}:
 		var total int64
-		for _, item := range val {
+		for key, item := range val {
+			if key == "image_url" && inlineImagePart(val) {
+				// Budget roughly 1,500 image tokens while upstream usage is unavailable.
+				total += 5000
+				continue
+			}
 			total += countStringLen(item)
 		}
 		return total
@@ -727,6 +732,20 @@ func countStringLen(v interface{}) int64 {
 	return 0
 }
 
+func inlineImagePart(part map[string]interface{}) bool {
+	kind, _ := part["type"].(string)
+	var url string
+	switch kind {
+	case "input_image":
+		url, _ = part["image_url"].(string)
+	case "image_url":
+		image, _ := part["image_url"].(map[string]interface{})
+		url, _ = image["url"].(string)
+	default:
+		return false
+	}
+	return len(url) >= len("data:image/") && strings.EqualFold(url[:len("data:image/")], "data:image/")
+}
 func getInt64FromData(data map[string]map[string]interface{}, path string) (int64, error) {
 	v, err := Extract(data, path)
 	if err != nil {
