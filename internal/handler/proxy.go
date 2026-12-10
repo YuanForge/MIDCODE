@@ -366,6 +366,10 @@ func createTask(c *gin.Context, taskType string, reqData map[string]interface{})
 		if modelCreditCharged > 0 {
 			_ = billing.RefundModelCredit(c.Request.Context(), userID, routingKey, modelCreditCharged)
 		}
+		if errors.Is(err, service.ErrKeyCreditLimit) {
+			c.JSON(http.StatusPaymentRequired, gin.H{"error": err.Error(), "code": "api_key_credit_limit"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "计费流水写入失败，请稍后重试"})
 		return
 	}

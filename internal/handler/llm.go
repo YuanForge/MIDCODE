@@ -665,6 +665,10 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 				_ = billing.RefundModelCredit(c.Request.Context(), userID, routingKey, modelCreditCharged)
 			}
 			log.Printf("[llm-hold] write transaction failed user_id=%d channel_id=%d corr_id=%s err=%v", userID, channelID, corrID, err)
+			if errors.Is(err, service.ErrKeyCreditLimit) {
+				c.JSON(http.StatusPaymentRequired, gin.H{"error": err.Error(), "code": "api_key_credit_limit"})
+				return
+			}
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "计费流水写入失败，请稍后重试"})
 			return
 		}

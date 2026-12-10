@@ -18,6 +18,8 @@ import (
 	"fanapi/internal/model"
 )
 
+var ErrKeyCreditLimit = errors.New("API 密钥累计积分限额不足")
+
 var ErrDuplicateBillingTransaction = errors.New("duplicate billing transaction")
 
 const (
@@ -28,12 +30,20 @@ const (
 // Include old refunds that predate explicit key attribution.
 func checkKeySpend(sess *xorm.Session, userID, keyID, limit, amount int64) error {
 	var allowed bool
-	_, err := sess.SQL(`SELECT greatest(0,coalesce(sum(case when type='refund' then -credits::numeric else credits end),0)) + ? <= ? FROM billing_transactions b WHERE user_id=? AND type IN ('hold','charge','settle','refund') AND (api_key_id=? OR (type='refund' AND coalesce(api_key_id,0)<=0 AND corr_id<>'' AND ?=(SELECT max(t.api_key_id) FROM billing_transactions t WHERE t.user_id=b.user_id AND t.corr_id=b.corr_id AND t.type IN ('hold','charge','settle'))))`, amount, limit, userID, keyID, keyID).Get(&allowed)
+	_, err := sess.SQL(`SELECT greatest(0, coalesce(sum(amount),0)) + ? <= ?
+FROM (
+ SELECT CASE WHEN type='refund' THEN -credits::numeric ELSE credits END AS amount
+ FROM billing_transactions WHERE user_id=? AND api_key_id=? AND api_key_id>0 AND type IN ('hold','charge','settle','refund')
+ UNION ALL
+ SELECT -b.credits::numeric FROM billing_transactions b
+ WHERE b.user_id=? AND b.type='refund' AND (b.api_key_id IS NULL OR b.api_key_id<=0) AND b.corr_id<>''
+ AND ?=(SELECT max(t.api_key_id) FROM billing_transactions t WHERE t.user_id=b.user_id AND t.corr_id<>'' AND t.corr_id=b.corr_id AND t.type IN ('hold','charge','settle'))
+) amounts`, amount, limit, userID, keyID, userID, keyID).Get(&allowed)
 	if err != nil {
 		return err
 	}
 	if !allowed {
-		return fmt.Errorf("API 密钥累计积分限额不足")
+		return ErrKeyCreditLimit
 	}
 	return nil
 }
