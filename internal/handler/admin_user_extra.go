@@ -230,7 +230,7 @@ func AdminListAPIKeys(c *gin.Context) {
 	case "active":
 		sess = sess.Where("api_keys.is_active=true")
 	case "inactive":
-		sess = sess.Where("api_keys.is_active=false AND api_keys.last_used_at > NOW()-INTERVAL '7 days'")
+		sess = sess.Where("api_keys.is_active=false AND api_keys.last_used_at > (NOW() AT TIME ZONE 'UTC')-INTERVAL '7 days'")
 	}
 
 	type keyRow struct {
@@ -246,7 +246,7 @@ func AdminListAPIKeys(c *gin.Context) {
 	case "active":
 		countSess = countSess.Where("api_keys.is_active=true")
 	case "inactive":
-		countSess = countSess.Where("api_keys.is_active=false AND api_keys.last_used_at > NOW()-INTERVAL '7 days'")
+		countSess = countSess.Where("api_keys.is_active=false AND api_keys.last_used_at > (NOW() AT TIME ZONE 'UTC')-INTERVAL '7 days'")
 	}
 	total, _ := countSess.Count()
 	sess.Limit(size, (page-1)*size).Find(&keys)

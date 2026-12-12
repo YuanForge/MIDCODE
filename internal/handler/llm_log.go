@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	billingcalc "fanapi/internal/billing"
 	"fanapi/internal/db"
@@ -712,8 +713,8 @@ func UserGetLLMLog(c *gin.Context) {
 			}
 			return service.UserFacingErrorMessage(log.ErrorMsg)
 		}(),
-		CreatedAt:              log.CreatedAt.Format("2006-01-02 15:04:05"),
-		UpdatedAt:              log.UpdatedAt.Format("2006-01-02 15:04:05"),
+		CreatedAt:              log.CreatedAt.UTC().Format(time.RFC3339Nano),
+		UpdatedAt:              log.UpdatedAt.UTC().Format(time.RFC3339Nano),
 		InputPricePer1MTokens:  displayPrice.InputPricePer1MTokens,
 		OutputPricePer1MTokens: displayPrice.OutputPricePer1MTokens,
 		CreditsCharged:         creditsCharged,

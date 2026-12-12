@@ -398,7 +398,7 @@ func LookupAPIKey(ctx context.Context, rawKey string) (*model.APIKey, error) {
 	h := sha256.Sum256([]byte(rawKey))
 	keyHash := hex.EncodeToString(h[:])
 	var key model.APIKey
-	found, err := db.Engine.Context(ctx).SQL(`UPDATE api_keys SET last_used_at=CURRENT_TIMESTAMP
+	found, err := db.Engine.Context(ctx).SQL(`UPDATE api_keys SET last_used_at=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
  WHERE key_hash=? AND is_active AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP)
  RETURNING *`, keyHash).Get(&key)
 	if err != nil {

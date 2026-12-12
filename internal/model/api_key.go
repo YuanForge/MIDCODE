@@ -12,7 +12,7 @@ type APIKey struct {
 	IsActive    bool       `xorm:"notnull default(true) 'is_active'" json:"is_active"`
 	CreditLimit int64      `xorm:"notnull default(0) 'credit_limit'" json:"credit_limit"`
 	ExpiresAt   *time.Time `xorm:"TIMESTAMPZ 'expires_at'" json:"expires_at"`
-	LastUsedAt  *time.Time `xorm:"'last_used_at'" json:"last_used_at"`
+	LastUsedAt  *time.Time `xorm:"utc 'last_used_at'" json:"last_used_at"`
 	CreatedAt   time.Time  `xorm:"created 'created_at'" json:"created_at"`
 }
 
