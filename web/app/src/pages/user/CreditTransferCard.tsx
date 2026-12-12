@@ -20,6 +20,7 @@ export function CreditTransferCard({ userId, onSuccess }: { userId?: number; onS
   const [amount, setAmount] = useState('')
   const [error, setError] = useState('')
   const [confirm, setConfirm] = useState(false)
+  const [reviewed, setReviewed] = useState<{ recipient: number; credits: number } | null>(null)
   const [busy, setBusy] = useState(false)
   const submitting = useRef(false)
   const request = useRef<{ signature: string; id: string } | null>(null)
@@ -30,15 +31,16 @@ export function CreditTransferCard({ userId, onSuccess }: { userId?: number; onS
     if (!/^\d+$/.test(recipient) || !Number.isSafeInteger(id) || id <= 0 || id === userId) { setError('请输入有效的其他用户 ID'); return }
     if (credits < transferStep) { setError(amountRule); return }
     if (credits > available) { setError('可转赠积分不足'); return }
+    setReviewed({ recipient: id, credits })
     setError(''); setConfirm(true)
   }
   async function submit() {
-    if (submitting.current) return
+    if (!confirm || !reviewed || submitting.current) return
     submitting.current = true; setBusy(true)
-    const signature = `${recipient}:${credits}`
+    const signature = `${reviewed.recipient}:${reviewed.credits}`
     if (request.current?.signature !== signature) request.current = { signature, id: crypto.randomUUID() }
     try {
-      await userApi.transferCredits({ recipient_id: Number(recipient), credits, request_id: request.current.id })
+      await userApi.transferCredits({ recipient_id: reviewed.recipient, credits: reviewed.credits, request_id: request.current.id })
       request.current = null; setRecipient(''); setAmount(''); setConfirm(false); setError('')
       reload(); onSuccess(); toast.success('积分转赠成功，可在积分流水中查看记录')
     } catch (err) {
@@ -60,7 +62,7 @@ export function CreditTransferCard({ userId, onSuccess }: { userId?: number; onS
       <Button className="self-start" onClick={review} disabled={busy || !data}>转赠积分</Button>
     </div>
     <AlertDialog open={confirm} onOpenChange={open => { if (!busy) setConfirm(open) }}>
-      <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>确认积分转赠</AlertDialogTitle><AlertDialogDescription>将向 UID #{recipient} 转赠 {exactCredits(credits, 2)} 积分。请核对用户 ID，转赠成功后无法撤回。</AlertDialogDescription></AlertDialogHeader>
+      <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>确认积分转赠</AlertDialogTitle><AlertDialogDescription>{reviewed && <>将向 UID #{reviewed.recipient} 转赠 {exactCredits(reviewed.credits, 2)} 积分。请核对用户 ID，转赠成功后无法撤回。</>}</AlertDialogDescription></AlertDialogHeader>
       <AlertDialogFooter><AlertDialogCancel disabled={busy}>返回修改</AlertDialogCancel><Button onClick={submit} disabled={busy}>{busy ? '转赠中…' : '确认转赠'}</Button></AlertDialogFooter></AlertDialogContent>
     </AlertDialog>
   </PageSection>

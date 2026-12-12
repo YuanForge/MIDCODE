@@ -40,6 +40,8 @@ test('user transfers require whole hundredths and never round up the balance', a
   await expect(page.getByRole('alertdialog')).toContainText('转赠 0.01 积分')
   await page.getByRole('button', { name: '确认转赠' }).click()
   await expect(amount).toHaveValue('')
+  await expect(page.getByText(/转赠 0\.00 积分/)).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   expect(sent).toEqual([10_000])
   expect(errors).toEqual([])
 })
