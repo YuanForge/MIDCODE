@@ -9,6 +9,9 @@ import (
 	"net/http"
 )
 
+// User transfers are in hundredths of a displayed credit. Keep the ledger in microcredits.
+const transferStep int64 = 10_000
+
 func (h *AuthHandler) TransferCredits(c *gin.Context) {
 	if c.GetString("auth_type") != "jwt" {
 		c.JSON(http.StatusForbidden, gin.H{"error": "请登录个人中心进行转赠"})
@@ -21,6 +24,10 @@ func (h *AuthHandler) TransferCredits(c *gin.Context) {
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(400, gin.H{"error": "转赠参数无效"})
+		return
+	}
+	if req.Credits < transferStep || req.Credits%transferStep != 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "每次最少转赠 0.01 积分，最多保留两位小数"})
 		return
 	}
 	err := service.TransferCredits(c.Request.Context(), c.MustGet("user_id").(int64), req.RecipientID, req.Credits, req.RequestID)
@@ -40,7 +47,8 @@ func (h *AuthHandler) GetTransferBalance(c *gin.Context) {
 		c.JSON(500, gin.H{"error": "获取可转赠积分失败"})
 		return
 	}
-	c.JSON(200, gin.H{"credits": max(int64(0), balance)})
+	available := max(int64(0), balance)
+	c.JSON(200, gin.H{"credits": available - available%transferStep})
 }
 
 func (h *AuthHandler) LatestReceivedGift(c *gin.Context) {
