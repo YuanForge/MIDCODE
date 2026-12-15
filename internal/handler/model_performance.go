@@ -5,6 +5,8 @@ import (
 	"net/http/httptrace"
 	"sync"
 	"time"
+
+	"fanapi/internal/billing"
 )
 
 // requestPerformance measures each request, including one turn of a reused websocket.
@@ -12,6 +14,7 @@ type requestPerformance struct {
 	started, first, firstText             time.Time
 	readDone, firstAttempt                time.Time
 	holdStarted, holdCharged, holdWritten time.Time
+	chargeTiming                          billing.ChargeTiming
 	requestBytes                          int
 	attempts                              int
 	last                                  upstreamTiming
@@ -106,10 +109,18 @@ func (p *requestPerformance) stages(end time.Time) map[string]any {
 	if !p.holdStarted.IsZero() && !p.holdStarted.Before(prepared) &&
 		!p.holdCharged.Before(p.holdStarted) && !p.holdWritten.Before(p.holdCharged) &&
 		!p.holdWritten.After(p.firstAttempt) && !p.firstAttempt.After(end) {
-		s["prepare_detail"] = map[string]float64{
+		detail := map[string]float64{
 			"charge_ms": float64(p.holdCharged.Sub(p.holdStarted).Microseconds()) / 1000,
 			"ledger_ms": float64(p.holdWritten.Sub(p.holdCharged).Microseconds()) / 1000,
 		}
+		// Subsets of charge_ms. The remainder includes model credit and releasing the lock.
+		if ct := p.chargeTiming; ct.Debit > 0 {
+			detail["charge_queue_ms"] = float64(ct.LocalQueue.Microseconds()) / 1000
+			detail["charge_begin_ms"] = float64(ct.Begin.Microseconds()) / 1000
+			detail["charge_lock_ms"] = float64(ct.Lock.Microseconds()) / 1000
+			detail["charge_debit_ms"] = float64(ct.Debit.Microseconds()) / 1000
+		}
+		s["prepare_detail"] = detail
 	}
 	if p.attempts > 1 {
 		add("retry_ms", p.firstAttempt, t.started)

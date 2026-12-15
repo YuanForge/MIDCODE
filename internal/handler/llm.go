@@ -644,7 +644,11 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 			// its lock. A separate balance snapshot for logging repeats that work.
 			log.Printf("[llm-hold] try charge user_id=%d channel_id=%d channel=%q model=%q input_hold=%d output_hold=%d total_hold=%d model_credit_charged=%d",
 				userID, channelID, ch.Name, resolvedModel, inputHold, outputHold, totalHold, modelCreditCharged)
-			if chargeErr := billing.Charge(c.Request.Context(), userID, generalCreditCharged); chargeErr != nil {
+			var timing *billing.ChargeTiming
+			if performance.attempts == 0 {
+				timing = &performance.chargeTiming
+			}
+			if chargeErr := billing.ChargeWithTiming(c.Request.Context(), userID, generalCreditCharged, timing); chargeErr != nil {
 				// 退回已扣的模型积分
 				if modelCreditCharged > 0 {
 					_ = billing.RefundModelCredit(c.Request.Context(), userID, routingKey, modelCreditCharged)

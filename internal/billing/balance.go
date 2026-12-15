@@ -335,10 +335,18 @@ return redis.call("DECRBY", KEYS[1], ARGV[1])
 // Charge atomically consumes already-authorized quota. If the quota bucket is
 // short, it first reserves a small chunk from DB balance into the Redis quota.
 func Charge(ctx context.Context, userID, credits int64) error {
+	return ChargeWithTiming(ctx, userID, credits, nil)
+}
+
+// ChargeWithTiming follows the same debit path and optionally records elapsed times.
+func ChargeWithTiming(ctx context.Context, userID, credits int64, timing *ChargeTiming) error {
+	if timing != nil {
+		*timing = ChargeTiming{}
+	}
 	if credits <= 0 {
 		return nil
 	}
-	return withChargeLock(ctx, userID, func() error {
+	return withChargeLock(ctx, userID, timing, func() error {
 		return chargeLocked(ctx, userID, credits)
 	})
 }
