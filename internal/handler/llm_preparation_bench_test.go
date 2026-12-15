@@ -14,6 +14,22 @@ import (
 )
 
 // Exercise local request processing only. No upstream or production credentials.
+func BenchmarkReadLargeLLMBody(b *testing.B) {
+	for _, size := range []int{4373048, 7670640, 10451829} {
+		body := bytes.Repeat([]byte("x"), size)
+		b.Run(fmt.Sprint(size), func(b *testing.B) {
+			b.ReportAllocs()
+			b.SetBytes(int64(size))
+			for i := 0; i < b.N; i++ {
+				got, err := readLLMBody(bytes.NewReader(body), int64(size))
+				if err != nil || len(got) != size {
+					b.Fatal("incomplete large body")
+				}
+			}
+		})
+	}
+}
+
 func BenchmarkNativeResponsesPreparation(b *testing.B) {
 	for _, count := range []int{150, 600, 1200} {
 		input := make([]any, count)

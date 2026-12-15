@@ -442,10 +442,21 @@ func llmProxy(c *gin.Context) {
 // Keep one buffer for common, known-size prompts. The length is a bounded
 // allocation hint only. Read through EOF even if the declared length is wrong.
 func readLLMBody(r io.Reader, size int64) ([]byte, error) {
-	if size < 32<<10 || size > 4<<20 {
+	if size < 32<<10 || size > 16<<20 {
 		return io.ReadAll(r)
 	}
-	buf := bytes.NewBuffer(make([]byte, 0, int(size)+bytes.MinRead))
+	var buf bytes.Buffer
+	if size > 4<<20 {
+		// Don't reserve a large buffer solely on the client's length header.
+		// Require part of the body to arrive first, preserving reader errors.
+		prefix := size / 16
+		buf.Grow(int(prefix) + bytes.MinRead)
+		n, err := buf.ReadFrom(io.LimitReader(r, prefix))
+		if err != nil || n < prefix {
+			return buf.Bytes(), err
+		}
+	}
+	buf.Grow(int(size) - buf.Len() + bytes.MinRead)
 	_, err := buf.ReadFrom(r)
 	return buf.Bytes(), err
 }
@@ -619,6 +630,9 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 	var modelCreditCharged int64
 	var generalCreditCharged int64
 	if totalHold > 0 {
+		if performance.attempts == 0 {
+			performance.holdStarted = time.Now()
+		}
 		// 优先扣减专属模型积分，不足部分再扣通用余额
 		if routingKey != "" {
 			modelCreditCharged, _ = billing.ChargeModelCredit(c.Request.Context(), userID, routingKey, totalHold)
@@ -626,26 +640,17 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 		generalCreditCharged = totalHold - modelCreditCharged
 
 		if generalCreditCharged > 0 {
-			balanceBefore, balanceErr := billing.GetBalance(c.Request.Context(), userID)
-			if balanceErr != nil {
-				log.Printf("[llm-hold] get balance failed user_id=%d channel_id=%d channel=%q model=%q input_hold=%d output_hold=%d total_hold=%d err=%v",
-					userID, channelID, ch.Name, resolvedModel, inputHold, outputHold, totalHold, balanceErr)
-			} else {
-				log.Printf("[llm-hold] try charge user_id=%d channel_id=%d channel=%q model=%q input_hold=%d output_hold=%d total_hold=%d balance_before=%d model_credit_charged=%d",
-					userID, channelID, ch.Name, resolvedModel, inputHold, outputHold, totalHold, balanceBefore, modelCreditCharged)
-			}
+			// Charge reclaims expired quota and checks available credit under
+			// its lock. A separate balance snapshot for logging repeats that work.
+			log.Printf("[llm-hold] try charge user_id=%d channel_id=%d channel=%q model=%q input_hold=%d output_hold=%d total_hold=%d model_credit_charged=%d",
+				userID, channelID, ch.Name, resolvedModel, inputHold, outputHold, totalHold, modelCreditCharged)
 			if chargeErr := billing.Charge(c.Request.Context(), userID, generalCreditCharged); chargeErr != nil {
 				// 退回已扣的模型积分
 				if modelCreditCharged > 0 {
 					_ = billing.RefundModelCredit(c.Request.Context(), userID, routingKey, modelCreditCharged)
 				}
-				if balanceErr != nil {
-					log.Printf("[llm-hold] charge failed user_id=%d channel_id=%d channel=%q model=%q input_hold=%d output_hold=%d total_hold=%d err=%v",
-						userID, channelID, ch.Name, resolvedModel, inputHold, outputHold, totalHold, chargeErr)
-				} else {
-					log.Printf("[llm-hold] charge failed user_id=%d channel_id=%d channel=%q model=%q input_hold=%d output_hold=%d total_hold=%d balance_before=%d err=%v",
-						userID, channelID, ch.Name, resolvedModel, inputHold, outputHold, totalHold, balanceBefore, chargeErr)
-				}
+				log.Printf("[llm-hold] charge failed user_id=%d channel_id=%d channel=%q model=%q input_hold=%d output_hold=%d total_hold=%d err=%v",
+					userID, channelID, ch.Name, resolvedModel, inputHold, outputHold, totalHold, chargeErr)
 				c.JSON(http.StatusPaymentRequired, gin.H{"error": chargeErr.Error()})
 				return
 			}
@@ -667,6 +672,9 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 	}
 	c.Header("X-Corr-Id", corrID)
 	if totalHold > 0 {
+		if performance.attempts == 0 {
+			performance.holdCharged = time.Now()
+		}
 		if err := service.WriteTx(c.Request.Context(), userID, channelID, apiKeyIDVal, poolKeyIDVal, corrID, "hold", totalHold, upstreamCostHold, modelCreditCharged, model.JSON{
 			"input_hold":     inputHold,
 			"output_hold":    outputHold,
@@ -683,6 +691,9 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 			}
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "计费流水写入失败，请稍后重试"})
 			return
+		}
+		if performance.attempts == 0 {
+			performance.holdWritten = time.Now()
 		}
 	}
 

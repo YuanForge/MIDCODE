@@ -129,3 +129,44 @@ func TestReadLLMBodyUsesLengthOnlyAsHint(t *testing.T) {
 		t.Fatal("request limit ignored")
 	}
 }
+
+func TestLargeLLMBodyPreservesLimitsAndBytes(t *testing.T) {
+	body := bytes.Repeat([]byte("abcdef"), 900000)
+	size := int64(len(body))
+	for _, hint := range []int64{4<<20 + 1, size, size + 100, 16 << 20, 16<<20 + 1} {
+		got, err := readLLMBody(bytes.NewReader(body), hint)
+		if err != nil || !bytes.Equal(got, body) {
+			t.Fatalf("hint %d: got %d bytes, %v", hint, len(got), err)
+		}
+	}
+	for _, limit := range []int64{size/16 - 1, size / 16, size - 1} {
+		r := http.MaxBytesReader(nil, io.NopCloser(bytes.NewReader(body)), limit)
+		got, err := readLLMBody(r, size)
+		if _, ok := err.(*http.MaxBytesError); !ok || !bytes.Equal(got, body[:limit]) {
+			t.Fatalf("limit %d: got %d bytes, %v", limit, len(got), err)
+		}
+	}
+	got, err := readLLMBody(bytes.NewReader(body[:100]), 16<<20)
+	if err != nil || !bytes.Equal(got, body[:100]) || cap(got) >= 4<<20 {
+		t.Fatalf("large declared size reserved too early: len=%d cap=%d err=%v", len(got), cap(got), err)
+	}
+}
+
+func TestHoldTimingIsPartOfFirstPreparationOnly(t *testing.T) {
+	start := time.Now()
+	at := func(ms int) time.Time { return start.Add(time.Duration(ms) * time.Millisecond) }
+	p := requestPerformance{started: start, readDone: at(20), firstAttempt: at(220),
+		holdStarted: at(40), holdCharged: at(120), holdWritten: at(190),
+		attempts: 2, last: upstreamTiming{started: at(320), headers: at(420)}}
+	stages := p.stages(at(520))
+	want := map[string]float64{"charge_ms": 80, "ledger_ms": 70}
+	if !reflect.DeepEqual(stages["prepare_detail"], want) || stages["prepare_ms"] != 200.0 || stages["retry_ms"] != 100.0 {
+		t.Fatalf("wrong hold or double-counted preparation: %v", stages)
+	}
+	for _, written := range []time.Time{{}, at(110), at(260)} {
+		p.holdWritten = written
+		if detail := p.stages(at(520))["prepare_detail"]; detail != nil {
+			t.Fatalf("incomplete or later attempt recorded: %v", detail)
+		}
+	}
+}

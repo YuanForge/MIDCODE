@@ -9,11 +9,12 @@ import (
 
 // requestPerformance measures each request, including one turn of a reused websocket.
 type requestPerformance struct {
-	started, first, firstText time.Time
-	readDone, firstAttempt    time.Time
-	requestBytes              int
-	attempts                  int
-	last                      upstreamTiming
+	started, first, firstText             time.Time
+	readDone, firstAttempt                time.Time
+	holdStarted, holdCharged, holdWritten time.Time
+	requestBytes                          int
+	attempts                              int
+	last                                  upstreamTiming
 }
 
 type upstreamTiming struct {
@@ -97,6 +98,15 @@ func (p *requestPerformance) stages(end time.Time) map[string]any {
 		prepared = p.readDone
 	}
 	add("prepare_ms", prepared, p.firstAttempt)
+	// The hold is inside prepare_ms, never an additional step in the total.
+	if !p.holdStarted.IsZero() && !p.holdStarted.Before(prepared) &&
+		!p.holdCharged.Before(p.holdStarted) && !p.holdWritten.Before(p.holdCharged) &&
+		!p.holdWritten.After(p.firstAttempt) && !p.firstAttempt.After(end) {
+		s["prepare_detail"] = map[string]float64{
+			"charge_ms": float64(p.holdCharged.Sub(p.holdStarted).Microseconds()) / 1000,
+			"ledger_ms": float64(p.holdWritten.Sub(p.holdCharged).Microseconds()) / 1000,
+		}
+	}
 	if p.attempts > 1 {
 		add("retry_ms", p.firstAttempt, t.started)
 	}
