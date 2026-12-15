@@ -152,6 +152,20 @@ func TestLargeLLMBodyPreservesLimitsAndBytes(t *testing.T) {
 	}
 }
 
+func TestAtomicHoldTimingIncludesLedgerOnce(t *testing.T) {
+	start := time.Now()
+	p := requestPerformance{
+		started: start, readDone: start, holdStarted: start,
+		holdCharged: start.Add(11 * time.Millisecond), holdWritten: start.Add(11 * time.Millisecond),
+		atomicHold: true, firstAttempt: start.Add(14 * time.Millisecond),
+	}
+	stages := p.stages(start.Add(time.Second))
+	detail := stages["prepare_detail"].(map[string]float64)
+	if detail["atomic_hold_ms"] != 11 || detail["charge_ms"] != 11 || detail["ledger_ms"] != 0 || stages["prepare_ms"] != 14.0 {
+		t.Fatal(stages)
+	}
+}
+
 func TestHoldTimingIsPartOfFirstPreparationOnly(t *testing.T) {
 	start := time.Now()
 	at := func(ms int) time.Time { return start.Add(time.Duration(ms) * time.Millisecond) }

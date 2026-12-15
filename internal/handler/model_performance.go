@@ -15,6 +15,7 @@ type requestPerformance struct {
 	readDone, firstAttempt                time.Time
 	holdStarted, holdCharged, holdWritten time.Time
 	chargeTiming                          billing.ChargeTiming
+	atomicHold                            bool
 	requestBytes                          int
 	attempts                              int
 	last                                  upstreamTiming
@@ -112,6 +113,10 @@ func (p *requestPerformance) stages(end time.Time) map[string]any {
 		detail := map[string]float64{
 			"charge_ms": float64(p.holdCharged.Sub(p.holdStarted).Microseconds()) / 1000,
 			"ledger_ms": float64(p.holdWritten.Sub(p.holdCharged).Microseconds()) / 1000,
+		}
+		if p.atomicHold {
+			// The wallet change and ledger insert are the same statement.
+			detail["atomic_hold_ms"] = detail["charge_ms"]
 		}
 		// Subsets of charge_ms. The remainder includes model credit and releasing the lock.
 		if ct := p.chargeTiming; ct.Debit > 0 {

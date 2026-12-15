@@ -15,6 +15,7 @@ import (
 	"fanapi/internal/cache"
 	"fanapi/internal/db"
 	"fanapi/internal/model"
+	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
 	"xorm.io/xorm"
 )
@@ -274,7 +275,7 @@ func TestDurableRefundPostgres(t *testing.T) {
 	t.Run("concurrent charges spend exactly the available balance", func(t *testing.T) {
 		addr := os.Getenv("FANAPI_TEST_REDIS_ADDR")
 		if addr == "" {
-			t.Skip("FANAPI_TEST_REDIS_ADDR is not set")
+			addr = miniredis.RunT(t).Addr()
 		}
 		old := cache.Client
 		cache.Client = redis.NewClient(&redis.Options{Addr: addr})
@@ -308,7 +309,7 @@ func TestDurableRefundPostgres(t *testing.T) {
 	t.Run("bad hot quota does not persist a 500 loop", func(t *testing.T) {
 		addr := os.Getenv("FANAPI_TEST_REDIS_ADDR")
 		if addr == "" {
-			t.Skip("FANAPI_TEST_REDIS_ADDR is not set")
+			addr = miniredis.RunT(t).Addr()
 		}
 		old := cache.Client
 		cache.Client = redis.NewClient(&redis.Options{Addr: addr, MaxRetries: -1})
@@ -356,4 +357,5 @@ func TestDurableRefundPostgres(t *testing.T) {
 			t.Fatalf("real reserve %d want 900", u.Balance)
 		}
 	})
+	t.Run("LLM wallet holds", testLLMWalletHolds)
 }

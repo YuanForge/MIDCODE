@@ -303,7 +303,7 @@ func WriteTx(ctx context.Context, userID, channelID, apiKeyID, poolKeyID int64, 
 			if rbErr := sess.Rollback(); rbErr != nil {
 				log.Printf("[billing] rollback failed: %v", rbErr)
 			}
-			return err
+			return handlePreAppliedFailure("insert_post_billing_job", err)
 		}
 	}
 

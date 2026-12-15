@@ -10,6 +10,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -627,17 +628,51 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 	totalHold := inputHold + outputHold
 	upstreamCostHold, _ := billing.CalcUpstreamCostWithTier(ch, origReqData, requestedTier)
 
+	poolKeyIDVal := int64(0)
+	if poolKey != nil {
+		poolKeyIDVal = poolKey.ID
+	}
+	corrID := uuid.New().String()
+	if removed := c.GetInt("ambient_browser_outputs_removed"); removed > 0 {
+		log.Printf("[responses] corr_id=%s ambient_browser_outputs_removed=%d", corrID, removed)
+	}
+	c.Header("X-Corr-Id", corrID)
+	holdMetrics := model.JSON{
+		"input_hold":     inputHold,
+		"output_hold":    outputHold,
+		"user_group":     userGroup,
+		"requested_tier": requestedTier,
+	}
 	var modelCreditCharged int64
-	var generalCreditCharged int64
+	var walletHeld bool
 	if totalHold > 0 {
 		if performance.attempts == 0 {
 			performance.holdStarted = time.Now()
 		}
+		if os.Getenv("MIDCODE_ATOMIC_LLM_HOLD") == "1" && ch.BillingType == "token" && !isOpenAIImageRoute(matchedLLMRoute(c)) {
+			var holdErr error
+			walletHeld, holdErr = service.TryLLMWalletHold(c.Request.Context(), model.BillingTransaction{
+				UserID: userID, ChannelID: channelID, APIKeyID: apiKeyIDVal, PoolKeyID: poolKeyIDVal,
+				CorrID: corrID, Type: "hold", Credits: totalHold, Cost: upstreamCostHold, Metrics: holdMetrics,
+			}, routingKey)
+			if holdErr != nil {
+				log.Printf("[llm-hold] wallet hold failed user_id=%d channel_id=%d corr_id=%s err=%v", userID, channelID, corrID, holdErr)
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "计费流水写入失败，请稍后重试"})
+				return
+			}
+			if walletHeld && performance.attempts == 0 {
+				performance.atomicHold = true
+				performance.holdCharged = time.Now()
+				performance.holdWritten = performance.holdCharged
+			}
+		}
+	}
+	if totalHold > 0 && !walletHeld {
 		// 优先扣减专属模型积分，不足部分再扣通用余额
 		if routingKey != "" {
 			modelCreditCharged, _ = billing.ChargeModelCredit(c.Request.Context(), userID, routingKey, totalHold)
 		}
-		generalCreditCharged = totalHold - modelCreditCharged
+		generalCreditCharged := totalHold - modelCreditCharged
 
 		if generalCreditCharged > 0 {
 			// Charge reclaims expired quota and checks available credit under
@@ -659,32 +694,10 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 				return
 			}
 		}
-		// 记录扣款信息，供后续退款时优先还原
-		c.Set("model_credit_routing_key", routingKey)
-		c.Set("model_credit_charged", modelCreditCharged)
-		c.Set("model_credit_general_charged", generalCreditCharged)
-	}
-
-	poolKeyIDVal := int64(0)
-	if poolKey != nil {
-		poolKeyIDVal = poolKey.ID
-	}
-
-	corrID := uuid.New().String()
-	if removed := c.GetInt("ambient_browser_outputs_removed"); removed > 0 {
-		log.Printf("[responses] corr_id=%s ambient_browser_outputs_removed=%d", corrID, removed)
-	}
-	c.Header("X-Corr-Id", corrID)
-	if totalHold > 0 {
 		if performance.attempts == 0 {
 			performance.holdCharged = time.Now()
 		}
-		if err := service.WriteTx(c.Request.Context(), userID, channelID, apiKeyIDVal, poolKeyIDVal, corrID, "hold", totalHold, upstreamCostHold, modelCreditCharged, model.JSON{
-			"input_hold":     inputHold,
-			"output_hold":    outputHold,
-			"user_group":     userGroup,
-			"requested_tier": requestedTier,
-		}); err != nil {
+		if err := service.WriteTx(c.Request.Context(), userID, channelID, apiKeyIDVal, poolKeyIDVal, corrID, "hold", totalHold, upstreamCostHold, modelCreditCharged, holdMetrics); err != nil {
 			if modelCreditCharged > 0 {
 				_ = billing.RefundModelCredit(c.Request.Context(), userID, routingKey, modelCreditCharged)
 			}
@@ -699,6 +712,12 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 		if performance.attempts == 0 {
 			performance.holdWritten = time.Now()
 		}
+	}
+	if totalHold > 0 {
+		// Both paths use the same settlement and durable refund logic.
+		c.Set("model_credit_routing_key", routingKey)
+		c.Set("model_credit_charged", modelCreditCharged)
+		c.Set("model_credit_general_charged", totalHold-modelCreditCharged)
 	}
 
 	// 5. 写入 LLM 请求日志
