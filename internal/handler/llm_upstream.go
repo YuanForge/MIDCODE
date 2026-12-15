@@ -143,12 +143,18 @@ func sendMeasuredLLMRequest(c *gin.Context, ch *model.Channel, reqData map[strin
 		return nil, nil, err
 	}
 
-	sanitizedHeaders := make(map[string]string, len(upReq.Header))
-	for k, vals := range upReq.Header {
+	sent := upReq
+	var resp *http.Response
+	if poolTransportEnabled(ch, upReq, channelProtocol) {
+		sent, resp, err = sendPoolRequest(httpClient, upReq, body, reqData, performance)
+	} else {
+		resp, err = performance.do(httpClient, upReq, len(body))
+	}
+	sanitizedHeaders := make(map[string]string, len(sent.Header))
+	for k, vals := range sent.Header {
 		sanitizedHeaders[k] = strings.Join(vals, ", ")
 	}
 
-	resp, err := performance.do(httpClient, upReq, len(body))
 	return sanitizedHeaders, resp, err
 }
 

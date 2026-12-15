@@ -21,6 +21,7 @@ type upstreamTiming struct {
 	started, connected, written, headers time.Time
 	reused                               bool
 	bodyBytes                            int
+	pool                                 map[string]any
 }
 
 // Each Do has independent trace callbacks. A transport can invoke them on
@@ -86,6 +87,9 @@ func (p *requestPerformance) observeText(text string) {
 func (p *requestPerformance) stages(end time.Time) map[string]any {
 	t := p.last
 	s := map[string]any{"attempts": p.attempts, "upstream_bytes": t.bodyBytes}
+	if t.pool != nil {
+		s["pool"] = t.pool
+	}
 	add := func(key string, start, finish time.Time) {
 		if !start.IsZero() && !finish.Before(start) && !finish.After(end) {
 			s[key] = float64(finish.Sub(start).Microseconds()) / 1000
