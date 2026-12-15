@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 
 	"fanapi/internal/billing"
 	"fanapi/internal/model"
@@ -48,11 +49,6 @@ func llmUpstreamPreparationStatus(err error) int {
 // cannot leak from a previous key.
 func prepareLLMUpstreamAttempt(c *gin.Context, ch *model.Channel, poolKey *model.PoolKey,
 	source map[string]interface{}, clientProto, resolvedModel string, isStream bool, responsesOperation string) (llmUpstreamAttempt, error) {
-	request, err := cloneLLMRequestData(source)
-	if err != nil {
-		return llmUpstreamAttempt{}, newLLMUpstreamPreparationError(500, fmt.Errorf("复制请求数据失败: %w", err))
-	}
-
 	poolKeyValue := ""
 	poolKeyBaseURL := ""
 	if poolKey != nil {
@@ -69,6 +65,21 @@ func prepareLLMUpstreamAttempt(c *gin.Context, ch *model.Channel, poolKey *model
 		responsesOperation,
 	)
 	proto := target.Protocol
+	isResponsesCompact := responsesOperation == responsesOperationCompact
+	needsConversion := !isResponsesCompact && shouldConvertRequestBody(clientProto, proto, source)
+	var request map[string]interface{}
+	if source != nil && clientProto == protocolResponses && proto == protocolResponses && !needsConversion && ch.RequestScript == "" {
+		// Native Responses only changes top-level fields (e.g. service_tier).
+		// Keep the decoded history read-only across attempts. Converters and
+		// scripts below still get isolated, mutable nested data.
+		request = maps.Clone(source)
+	} else {
+		var err error
+		request, err = cloneLLMRequestData(source)
+		if err != nil {
+			return llmUpstreamAttempt{}, newLLMUpstreamPreparationError(500, fmt.Errorf("复制请求数据失败: %w", err))
+		}
+	}
 	if isOpenAIImageRoute(matchedLLMRoute(c)) {
 		request["model"] = resolvedModel
 	}
@@ -78,12 +89,10 @@ func prepareLLMUpstreamAttempt(c *gin.Context, ch *model.Channel, poolKey *model
 			return llmUpstreamAttempt{}, newLLMUpstreamPreparationError(400, fmt.Errorf("当前渠道未配置有效的 Fast 倍率"))
 		}
 	}
-	isResponsesCompact := responsesOperation == responsesOperationCompact
 	if isResponsesCompact && proto != protocolResponses {
 		return llmUpstreamAttempt{}, newLLMUpstreamPreparationError(400, fmt.Errorf("对话压缩需要 protocol=responses 的上游渠道"))
 	}
 
-	needsConversion := !isResponsesCompact && shouldConvertRequestBody(clientProto, proto, request)
 	if !ch.PassthroughBody && needsConversion && ch.RequestScript == "" {
 		working := request
 		if clientProto != protocolOpenAI {

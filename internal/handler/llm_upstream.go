@@ -25,6 +25,14 @@ import (
 //   - "basic"      HTTP Basic Auth，KEY 格式为 "user:pass"
 //   - "sigv4"      AWS Signature V4，KEY 格式为 "ACCESS_KEY:SECRET_KEY"
 func sendLLMRequest(c *gin.Context, ch *model.Channel, reqData map[string]interface{}, poolKey *model.PoolKey, channelProtocol string, resolvedModel string, isStream bool, responsesOperation ...string) (map[string]string, *http.Response, error) {
+	op := ""
+	if len(responsesOperation) > 0 {
+		op = responsesOperation[0]
+	}
+	return sendMeasuredLLMRequest(c, ch, reqData, poolKey, channelProtocol, resolvedModel, isStream, op, nil)
+}
+
+func sendMeasuredLLMRequest(c *gin.Context, ch *model.Channel, reqData map[string]interface{}, poolKey *model.PoolKey, channelProtocol string, resolvedModel string, isStream bool, op string, performance *requestPerformance) (map[string]string, *http.Response, error) {
 	// passthrough_body=true：直接使用客户端原始请求体，不做任何序列化/修改
 	var body []byte
 	contentType := "application/json"
@@ -52,10 +60,6 @@ func sendLLMRequest(c *gin.Context, ch *model.Channel, reqData map[string]interf
 	timeout := time.Duration(ch.TimeoutMs) * time.Millisecond
 	httpClient := newLLMHTTPClient(timeout, isStream)
 
-	op := ""
-	if len(responsesOperation) > 0 {
-		op = responsesOperation[0]
-	}
 	poolKeyBaseURL := ""
 	if poolKey != nil {
 		poolKeyBaseURL = poolKey.BaseURLOverride
@@ -144,7 +148,7 @@ func sendLLMRequest(c *gin.Context, ch *model.Channel, reqData map[string]interf
 		sanitizedHeaders[k] = strings.Join(vals, ", ")
 	}
 
-	resp, err := httpClient.Do(upReq)
+	resp, err := performance.do(httpClient, upReq, len(body))
 	return sanitizedHeaders, resp, err
 }
 

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
+import { RequestPerformance } from '@/components/shared/RequestPerformance'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge, StatusBadge } from '@/components/ui/badge'
@@ -111,6 +112,7 @@ export function LogDetailSheet({
               <Fact label='完成时间'>{formatTime(log.updated_at)}</Fact>
               <Fact label='耗时'>{formatCallDuration(log.latency_ms) ?? '—'}</Fact>
             </dl>
+            <RequestPerformance usage={log.usage} />
             {log.failure_detail?.attempts?.length ? (
               <section className='space-y-3'>
                 <h3 className='text-sm font-medium'>失败诊断</h3>

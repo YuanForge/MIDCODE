@@ -118,9 +118,30 @@ export type UserTask = {
   updated_at?: string
 }
 
+export interface RequestStages {
+  attempts: number
+  request_bytes?: number
+  upstream_bytes?: number
+  reused?: boolean
+  read_ms?: number
+  prepare_ms?: number
+  retry_ms?: number
+  connection_ms?: number
+  write_ms?: number
+  wait_headers_ms?: number
+  round_trip_ms?: number
+  headers_to_event_ms?: number
+  stream_ms?: number
+  response_ms?: number
+}
+
 export interface UserLogUsage {
+  performance_duration_ms?: number | null
   performance_ttft_ms?: number | null
+  performance_first_text_ms?: number | null
   performance_tps?: number | null
+  performance_stream_tps?: number | null
+  performance_stages?: RequestStages
   prompt_tokens?: number;
   completion_tokens?: number;
   total_tokens?: number;

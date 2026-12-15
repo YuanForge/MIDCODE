@@ -26,7 +26,7 @@ test('a call opens beside the table on a wide window and says why it failed', as
   const table = page.getByRole('table')
   await expect(table.getByText('deepseek-reasoner')).toBeVisible()
   // Closed: the full table, with its token and price columns.
-  await expect(table.getByRole('columnheader', { name: '输入价格' })).toBeVisible()
+  await expect(table.getByRole('columnheader', { name: '单价 / 1M' })).toBeVisible()
   // How long each call took, in the units the server can vouch for. A call that has not ended shows no duration.
   await expect(table.getByRole('columnheader', { name: '耗时' })).toBeVisible()
   await expect(table.getByRole('row').filter({ hasText: 'gpt-5-mini' }).getByText('约 12 秒')).toBeVisible()
@@ -48,7 +48,7 @@ test('a call opens beside the table on a wide window and says why it failed', as
   await expect(panel.getByText('约 1 分 5 秒')).toBeVisible()
 
   // With the detail open the table keeps the columns people scan by and does not scroll sideways.
-  await expect(table.getByRole('columnheader', { name: '输入价格' })).toBeHidden()
+  await expect(table.getByRole('columnheader', { name: '单价 / 1M' })).toBeHidden()
   await expect(table.getByRole('columnheader', { name: '耗时' })).toBeHidden()
   await expect(table.getByRole('columnheader', { name: '状态' })).toBeVisible()
   const overflow = await table.evaluate((node) => (node.parentElement?.scrollWidth ?? 0) - (node.parentElement?.clientWidth ?? 0))
@@ -64,7 +64,7 @@ test('a call opens beside the table on a wide window and says why it failed', as
   // Escape closes it and the full table comes back.
   await page.keyboard.press('Escape')
   await expect(panel).toHaveCount(0)
-  await expect(table.getByRole('columnheader', { name: '输入价格' })).toBeVisible()
+  await expect(table.getByRole('columnheader', { name: '单价 / 1M' })).toBeVisible()
 })
 
 test('on a narrow window the same detail opens in a drawer', async ({ page }) => {
@@ -76,4 +76,33 @@ test('on a narrow window the same detail opens in a drawer', async ({ page }) =>
   await expect(drawer).toBeVisible()
   await expect(drawer.getByText('上游返回 429：请求过于频繁')).toBeVisible()
   await expect(page.getByRole('complementary', { name: '日志详情' })).toHaveCount(0)
+})
+
+test('distinguishes waiting, text and stream speed in the log and detail', async ({ page }) => {
+  const log = {
+    ...rows[0], is_stream: true, latency_ms: 12000,
+    usage: {
+      prompt_tokens: 200000, completion_tokens: 120,
+      performance_duration_ms: 12000, performance_ttft_ms: 10000, performance_first_text_ms: 10800,
+      performance_tps: 10, performance_stream_tps: 60,
+      performance_stages: {
+        attempts: 1, read_ms: 500, prepare_ms: 200, connection_ms: 50, write_ms: 250,
+        wait_headers_ms: 8900, headers_to_event_ms: 100, stream_ms: 2000, request_bytes: 2400000,
+      },
+    },
+  }
+  await page.route('**/v1/llm-logs?**', route => route.fulfill(json({ logs: [log], total: 1 })))
+  await page.route('**/v1/llm-logs/11', route => route.fulfill(json(log)))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/llm-logs')
+  const table = page.getByRole('table')
+  await expect(table.getByText('首事件后约 60.0 token/s')).toBeVisible()
+  await table.getByText('gpt-5-mini').click()
+  const stats = page.getByRole('region', { name: '请求性能' })
+  for (const label of ['10.0 token/s', '60.0 token/s', '10.00 s', '10.80 s']) {
+    await expect(stats.getByText(label, { exact: true })).toBeVisible()
+  }
+  await stats.getByText('分段耗时').click()
+  await expect(stats.getByText('等待上游响应头')).toBeVisible()
+  await expect(stats.getByText('8.90 s')).toBeVisible()
 })

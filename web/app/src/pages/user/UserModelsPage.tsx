@@ -522,8 +522,8 @@ export function UserModelsPage() {
         ? [
             { label: t('models.successRate', { defaultValue: '成功率' }), value: `${item.availability_percent.toFixed(2)}%` },
             { label: t('models.requestCount', { defaultValue: '7 天请求' }), value: `${item.total.toLocaleString()} 次` },
-            { label: 'TTFT', value: formatTTFT(item.ttft_ms) },
-            { label: 'TPS', value: formatTPS(item.tps) },
+            { label: '首事件', value: formatTTFT(item.ttft_ms) },
+            { label: '全程 TPS', value: formatTPS(item.tps) },
             ...(item.p50_latency_ms ? [{ label: 'P50', value: `${item.p50_latency_ms}ms` }] : []),
           ]
         : [],

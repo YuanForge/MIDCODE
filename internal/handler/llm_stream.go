@@ -86,10 +86,16 @@ func (u *usageState) processLine(line string) {
 						u.completTokens = int64(n)
 					}
 				}
+			case "content_block_start":
+				if block, ok := chunk["content_block"].(map[string]interface{}); ok && block["type"] == "text" {
+					text, _ := block["text"].(string)
+					u.performance.observeText(text)
+				}
 			case "content_block_delta":
 				// 实时累计输出字符（兜底）
 				if delta, ok := chunk["delta"].(map[string]interface{}); ok {
 					if text, _ := delta["text"].(string); text != "" {
+						u.performance.observeText(text)
 						u.outputChars += int64(len(text))
 					}
 				}
@@ -134,6 +140,7 @@ func (u *usageState) processLine(line string) {
 										continue
 									}
 									if text, _ := pm["text"].(string); text != "" {
+										u.performance.observeText(text)
 										u.outputChars += int64(len(text))
 									}
 								}
@@ -198,6 +205,7 @@ func (u *usageState) processLine(line string) {
 				if choice, ok := choices[0].(map[string]interface{}); ok {
 					if delta, ok := choice["delta"].(map[string]interface{}); ok {
 						if content, _ := delta["content"].(string); content != "" {
+							u.performance.observeText(content)
 							u.outputChars += int64(len(content))
 							// 统计 markdown 图片（![...](url) 格式）及 base64 内联图片
 							// 每个 ![ 或 data:image/ 出现一次视为一张图片
@@ -210,7 +218,11 @@ func (u *usageState) processLine(line string) {
 			// Responses API (response.output_text.delta): delta 直接是字符串
 			if chunkType, _ := chunk["type"].(string); strings.HasPrefix(chunkType, "response.output_text") {
 				if text, _ := chunk["delta"].(string); text != "" {
+					u.performance.observeText(text)
 					u.outputChars += int64(len(text))
+				} else if chunkType == "response.output_text.done" {
+					text, _ := chunk["text"].(string)
+					u.performance.observeText(text)
 				}
 			}
 		}

@@ -1,9 +1,9 @@
-import { formatTTFT, formatTPS } from '@/lib/formatters/performance'
 import type { ReactNode } from 'react'
 import { XIcon } from 'lucide-react'
 
 import { CodeBlock } from '@/components/shared/CodeBlock'
 import { CopyButton } from '@/components/shared/CopyButton'
+import { RequestPerformance } from '@/components/shared/RequestPerformance'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -61,8 +61,6 @@ function buildFacts(log: UserLog, loading: boolean): Fact[] {
   const finishedAt = log.status !== 'pending' ? formatTime(log.updated_at) : null
   return [
     { label: '消耗', value: charged ? `${formatCredits(charged)} 积分` : NONE },
-    { label: 'TTFT · 首字延迟', value: formatTTFT(log.usage?.performance_ttft_ms) },
-    { label: 'TPS · 输出速度', value: formatTPS(log.usage?.performance_tps) },
     { label: '耗时', value: formatCallDuration(log.latency_ms) ?? NONE },
     { label: '输入 tokens', value: log.usage?.prompt_tokens?.toLocaleString() ?? NONE },
     {
@@ -181,6 +179,7 @@ export function LogDetail({
             </Alert>
           ) : null}
 
+          <RequestPerformance usage={log.usage} />
           <dl className='grid grid-cols-2 gap-x-4 gap-y-3'>
             {facts.map((fact) => (
               <div key={fact.label} className='flex min-w-0 flex-col gap-1 border-b border-glass-border pb-3'>

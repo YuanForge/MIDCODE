@@ -1,4 +1,5 @@
 import { createHttpClient } from '@/lib/api/http'
+import type { UserLogUsage } from '@/lib/api/user'
 import { uploadAuthedImage, uploadAuthedVideo, type UploadImageCategory, type UploadVideoCategory } from '@/lib/api/upload'
 
 const http = createHttpClient('admin')
@@ -284,14 +285,7 @@ export type AdminLog = {
   upstream_status?: number
   upstream_method?: string
   upstream_url?: string
-  usage?: {
-    prompt_tokens?: number
-    completion_tokens?: number
-    total_tokens?: number
-    cache_creation_tokens?: number
-    cache_read_tokens?: number
-    estimated?: boolean
-  }
+  usage?: UserLogUsage
   client_request?: Record<string, unknown>
   client_response?: Record<string, unknown>
   upstream_headers?: Record<string, unknown>

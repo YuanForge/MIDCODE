@@ -317,7 +317,8 @@ func llmProxy(c *gin.Context) {
 	responsesOperation := getResponsesOperation(c)
 	isResponsesCompact := responsesOperation == responsesOperationCompact
 
-	bodyBytes, err := io.ReadAll(c.Request.Body)
+	bodyBytes, err := readLLMBody(c.Request.Body, c.Request.ContentLength)
+	performance.readDone, performance.requestBytes = time.Now(), len(bodyBytes)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "读取请求体失败"})
 		return
@@ -436,6 +437,17 @@ func llmProxy(c *gin.Context) {
 	}
 
 	llmProxyWithChannel(c, ch, reqData, userID, apiKeyIDVal, userGroup, triedIDs, stableChannels, performance)
+}
+
+// Keep one buffer for common, known-size prompts. The length is a bounded
+// allocation hint only. Read through EOF even if the declared length is wrong.
+func readLLMBody(r io.Reader, size int64) ([]byte, error) {
+	if size < 32<<10 || size > 4<<20 {
+		return io.ReadAll(r)
+	}
+	buf := bytes.NewBuffer(make([]byte, 0, int(size)+bytes.MinRead))
+	_, err := buf.ReadFrom(r)
+	return buf.Bytes(), err
 }
 
 func getResponsesOperation(c *gin.Context) string {
@@ -714,7 +726,7 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 	var headerMS int64
 	sendAttempt := func() (map[string]string, *http.Response, error) {
 		started := time.Now()
-		headers, response, sendErr := sendLLMRequest(c, ch, mappedReq, poolKey, proto, resolvedModel, isStream, responsesOperation)
+		headers, response, sendErr := sendMeasuredLLMRequest(c, ch, mappedReq, poolKey, proto, resolvedModel, isStream, responsesOperation, performance)
 		headerMS = time.Since(started).Milliseconds()
 		if sendErr != nil {
 			attempts = append(attempts, model.JSON{"stage": "连接或等待响应", "elapsed_ms": headerMS})

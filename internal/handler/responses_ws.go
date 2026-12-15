@@ -303,7 +303,7 @@ func handleWSResponseCreate(c *gin.Context, conn *websocket.Conn, responseData m
 		usageForSettle = usageWS
 	} else {
 		// 发送上游请求（强制流式）
-		_, resp, reqErr := sendLLMRequest(c, ch, openAIReq, poolKey, proto, resolvedModel, true)
+		_, resp, reqErr := sendMeasuredLLMRequest(c, ch, openAIReq, poolKey, proto, resolvedModel, true, "", &performance)
 		if reqErr != nil {
 			service.RecordChannelError(c.Request.Context(), ch.ID)
 			refunded, mcRefunded := refundHold("upstream_error")
@@ -705,11 +705,13 @@ func forwardResponsesWSWithSession(ctx context.Context, session *responsesWSUpst
 			switch typeVal {
 			case "response.output_text.delta":
 				if delta, _ := event["delta"].(string); delta != "" {
+					performance.observeText(delta)
 					textBuf.WriteString(delta)
 				}
 			case "response.output_text.done":
 				if textBuf.Len() == 0 {
 					if doneText, _ := event["text"].(string); doneText != "" {
+						performance.observeText(doneText)
 						textBuf.WriteString(doneText)
 					}
 				}

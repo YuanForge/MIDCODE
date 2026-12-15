@@ -1,4 +1,4 @@
-import { formatTTFT, formatTPS } from '@/lib/formatters/performance'
+import { formatTTFT, formatTPS, streamTPS } from '@/lib/formatters/performance'
 import { ChevronRightIcon, FileClockIcon } from 'lucide-react'
 
 import { TableEmpty } from '@/components/shared/TableEmpty'
@@ -46,8 +46,8 @@ export function LogTable({
             <TableHead className="w-44 min-w-44 max-w-44">模型</TableHead>
             <TableHead>请求时间</TableHead>
             <TableHead className={cn('text-right', compact && 'hidden')}>耗时</TableHead>
-            <TableHead className={cn('text-right', compact && 'hidden')}>TTFT</TableHead>
-            <TableHead className={cn('text-right', compact && 'hidden')}>TPS</TableHead>
+            <TableHead className={cn('text-right', compact && 'hidden')}>首事件</TableHead>
+            <TableHead className={cn('text-right', compact && 'hidden')}>全程均速</TableHead>
             <TableHead className={cn('text-right', compact && 'hidden')}>输入 Tokens</TableHead>
             <TableHead className={cn('text-right', compact && 'hidden')}>缓存命中率</TableHead>
             <TableHead className={cn('text-right', compact && 'hidden')}>输出 Tokens</TableHead>
@@ -71,6 +71,7 @@ export function LogTable({
             ) : (
               rows.map((row, index) => {
                 const usage = row.usage
+                const rate = streamTPS(usage)
                 const charged = row.credits_charged ?? row.cost_credits
                 return (
                   <TableRow
@@ -104,7 +105,14 @@ export function LogTable({
                     <TableCell className={cn('text-right', compact && 'hidden')}>
                       {formatTTFT(usage?.performance_ttft_ms)}
                     </TableCell>
-                    <TableCell className={cn('text-right whitespace-nowrap', compact && 'hidden')}>{formatTPS(usage?.performance_tps)}</TableCell>
+                    <TableCell className={cn('text-right whitespace-nowrap', compact && 'hidden')}>
+                      {formatTPS(usage?.performance_tps)}
+                      {rate != null ? (
+                        <div className="mt-0.5 text-[11px] leading-tight text-muted-foreground">
+                          首事件后约 {formatTPS(rate)}
+                        </div>
+                      ) : null}
+                    </TableCell>
                     <TableCell className={cn('text-right', compact && 'hidden')}>
                       {usage?.prompt_tokens != null ? (
                         <div className='font-mono text-[13px]'>
