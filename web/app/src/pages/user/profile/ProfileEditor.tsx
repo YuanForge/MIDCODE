@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react'
-import { Pencil } from 'lucide-react'
+import { Camera, Check, Pencil, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { userApi, type UserProfileResponse } from '@/lib/api/user'
 
 async function crop(file: File) {
@@ -25,88 +25,121 @@ async function crop(file: File) {
   }
 }
 
-export function ProfileEditor({ profile, onSaved }: { profile: UserProfileResponse; onSaved: () => void }) {
-  const picker = useRef<HTMLInputElement>(null)
-  const [open, setOpen] = useState(false)
-  const [name, setName] = useState('')
-  const [avatar, setAvatar] = useState('')
+type Props = { profile: UserProfileResponse; onSaved: () => void }
+
+const icon = 'grid size-7 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary disabled:opacity-50'
+
+export function ProfileName({ profile, onSaved }: Props) {
+  const [draft, setDraft] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const renamed = name.trim() !== (profile.username ?? '')
-  const changed = avatar !== (profile.avatar ?? '')
 
-  async function choose(file: File) {
-    setBusy(true)
-    setError('')
-    try {
-      setAvatar(await crop(file))
-    } catch (e) {
-      setError(e instanceof DOMException ? '无法读取图片，请重新选择' : (e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
+  if (draft === null) return (
+    <>
+      <span className='truncate text-xl font-semibold tracking-tight'>{profile.username || '-'}</span>
+      <button type='button' className={icon} title='修改用户名' aria-label='修改用户名' onClick={() => setDraft(profile.username ?? '')}>
+        <Pencil size={14} />
+      </button>
+    </>
+  )
 
-  async function save() {
-    if (busy || (!renamed && !changed)) return
+  async function save(username: string) {
+    if (busy || !username) return
+    if (username === profile.username) return setDraft(null)
     setBusy(true)
-    setError('')
     try {
-      await userApi.updateProfile({
-        username: renamed ? name.trim() : undefined,
-        avatar: changed ? avatar : undefined,
-      })
-      setOpen(false)
+      await userApi.updateProfile({ username })
+      setDraft(null)
       onSaved()
-      toast.success('个人资料已更新')
+      toast.success('用户名已修改，下次请使用新用户名或绑定邮箱登录')
     } catch (e) {
-      setError(e instanceof Error ? e.message : '保存失败，请重试')
+      toast.error(e instanceof Error ? e.message : '修改失败，请重试')
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={next => {
-      if (busy) return
-      setName(profile.username ?? '')
-      setAvatar(profile.avatar ?? '')
-      setError('')
-      setOpen(next)
+    <form className='flex min-w-0 items-center gap-0.5' onSubmit={e => {
+      e.preventDefault()
+      void save(draft.trim())
     }}>
-      <DialogTrigger asChild>
-        <Button size='sm' variant='ghost' className='h-7 text-primary'><Pencil className='size-3.5' />编辑资料</Button>
-      </DialogTrigger>
-      <DialogContent className='sm:max-w-md'>
-        <DialogHeader>
-          <DialogTitle>编辑个人资料</DialogTitle>
-          <DialogDescription>修改用户名后，下次登录请使用新用户名或已绑定的邮箱。</DialogDescription>
-        </DialogHeader>
-        <div className='flex items-center gap-4'>
-          <div className='grid size-16 shrink-0 place-items-center overflow-hidden rounded-md bg-foreground text-xl font-semibold text-background'>
-            {avatar ? <img src={avatar} alt='头像预览' /> : (name.trim()[0] || profile.email?.[0] || '?').toUpperCase()}
+      <Input autoFocus aria-label='用户名' value={draft} disabled={busy}
+        className='h-7 w-44 min-w-0 px-2 font-semibold'
+        onFocus={e => e.target.select()} onChange={e => setDraft(e.target.value)}
+        onKeyDown={e => {
+          if (e.nativeEvent.isComposing) return
+          if (e.key === 'Escape') setDraft(null)
+        }} />
+      <button className={icon} title='保存用户名' aria-label='保存用户名' disabled={busy || !draft.trim()}><Check className='text-primary' size={17} /></button>
+      <button type='button' className={icon} title='取消修改' aria-label='取消修改' disabled={busy} onClick={() => setDraft(null)}><X size={16} /></button>
+    </form>
+  )
+}
+
+export function ProfileAvatar({ profile, onSaved }: Props) {
+  const picker = useRef<HTMLInputElement>(null)
+  const [preview, setPreview] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const initial = Array.from(profile.username || profile.email || '?')[0].toUpperCase()
+
+  async function choose(file: File) {
+    setBusy(true)
+    try {
+      setPreview(await crop(file))
+    } catch (e) {
+      toast.error(e instanceof DOMException ? '无法读取图片，请重新选择' : (e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function save(avatar: string) {
+    setBusy(true)
+    try {
+      await userApi.updateProfile({ avatar })
+      setPreview(null)
+      onSaved()
+      toast.success('头像已更新')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '保存失败，请重试')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className='group relative size-14 shrink-0'>
+      <input hidden ref={picker} type='file' accept='image/png,image/jpeg,image/webp' onChange={e => {
+        const file = e.target.files?.[0]
+        e.target.value = ''
+        if (file) void choose(file)
+      }} />
+      <button type='button' title='更换头像' aria-label='更换头像' disabled={busy} onClick={() => picker.current?.click()}
+        className='relative grid size-full cursor-pointer place-items-center overflow-hidden rounded-md bg-foreground text-xl font-semibold text-background'>
+        {profile.avatar ? <img className='size-full' alt='' src={profile.avatar} /> : initial}
+        <span className='absolute inset-0 grid place-items-center bg-black/50 text-white opacity-0 transition-opacity hover:opacity-100 group-focus-within:opacity-100'><Camera size={19} /></span>
+      </button>
+      {profile.avatar && (
+        <button type='button' title='恢复默认头像' aria-label='恢复默认头像' disabled={busy} onClick={() => setPreview('')}
+          className='absolute -top-2 -right-2 grid size-5 cursor-pointer place-items-center rounded-full bg-background shadow-sm md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 pointer-coarse:opacity-100'>
+          <X size={13} />
+        </button>
+      )}
+      <Dialog open={preview !== null} onOpenChange={open => { if (!open && !busy) setPreview(null) }}>
+        <DialogContent className='sm:max-w-xs'>
+          <DialogHeader>
+            <DialogTitle>{preview ? '更换头像' : '恢复默认头像'}</DialogTitle>
+            <DialogDescription>{preview ? '请确认裁剪后的头像。' : '将使用用户名首字符作为头像。'}</DialogDescription>
+          </DialogHeader>
+          <div className='mx-auto grid size-28 place-items-center overflow-hidden rounded-md bg-foreground text-3xl text-background'>
+            {preview ? <img src={preview} alt='头像预览' /> : initial}
           </div>
-          <div>
-            <input hidden ref={picker} type='file' accept='image/png,image/jpeg,image/webp' onChange={e => {
-              const file = e.target.files?.[0]
-              e.target.value = ''
-              if (file) void choose(file)
-            }} />
-            <Button variant='outline' size='sm' disabled={busy} onClick={() => picker.current?.click()}>更换头像</Button>
-            {avatar && <Button variant='ghost' size='sm' disabled={busy} onClick={() => setAvatar('')}>恢复默认</Button>}
-            <p className='mt-2 text-xs text-muted-foreground'>JPG、PNG 或 WebP，最大 5 MB，居中裁剪</p>
-          </div>
-        </div>
-        <label className='grid gap-2 text-sm'>用户名
-          <Input value={name} disabled={busy} onChange={e => setName(e.target.value)} />
-          <span className='text-xs text-muted-foreground'>3–32 位，支持汉字、字母、数字、点、下划线和短横线</span>
-        </label>
-        {error && <p role='alert' className='text-sm text-destructive'>{error}</p>}
-        <DialogFooter>
-          <Button variant='outline' disabled={busy} onClick={() => setOpen(false)}>取消</Button>
-          <Button disabled={busy || (!renamed && !changed)} onClick={save}>保存修改</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          <DialogFooter>
+            <Button variant='outline' disabled={busy} onClick={() => setPreview(null)}>取消</Button>
+            <Button disabled={busy} onClick={() => void save(preview ?? '')}>确认</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
   )
 }

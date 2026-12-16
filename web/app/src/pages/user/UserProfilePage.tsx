@@ -10,7 +10,7 @@ import { copyToClipboard } from '@/lib/clipboard'
 import { EmailBinding } from '@/pages/user/profile/EmailBinding'
 import { InviteBinding } from '@/pages/user/profile/InviteBinding'
 import { PasswordForm } from '@/pages/user/profile/PasswordForm'
-import { ProfileEditor } from './profile/ProfileEditor'
+import { ProfileAvatar, ProfileName } from './profile/ProfileEditor'
 
 import { PageSection } from '@/components/shared/PageSection'
 import { QQBindingCard } from './QQBindingCard'
@@ -55,7 +55,6 @@ export function UserProfilePage() {
     return res.balance_credits ?? 0
   }, 0)
 
-  const initial = (profile?.username?.[0] ?? profile?.email?.[0] ?? '?').toUpperCase()
   const balanceYuan = (balanceCredits / 1e6).toFixed(4)
 
   return (
@@ -76,12 +75,7 @@ export function UserProfilePage() {
         className='glass grid gap-8 p-5 sm:p-6 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-center'
       >
         <div className='flex min-w-0 items-center gap-4'>
-          <div
-            aria-hidden
-            className='flex size-14 shrink-0 items-center justify-center rounded-md bg-foreground text-xl font-semibold text-background'
-          >
-            {profile?.avatar ? <img className='size-full rounded-md' alt='' src={profile.avatar} /> : loading ? '?' : initial}
-          </div>
+          {profile ? <ProfileAvatar profile={profile} onSaved={reload} /> : <Skeleton className='size-14 shrink-0 rounded-md' />}
           <div className='flex min-w-0 flex-col gap-1'>
             {loading ? (
               <>
@@ -91,10 +85,9 @@ export function UserProfilePage() {
               </>
             ) : (
               <>
-                <div className='flex flex-wrap items-center gap-2'>
-                  <span className='truncate text-xl font-semibold tracking-tight'>{profile?.username ?? '-'}</span>
+                <div className='flex min-w-0 items-center gap-1'>
+                  {profile && <ProfileName profile={profile} onSaved={reload} />}
                   {profile?.group ? <Badge variant='secondary'>{profile.group}</Badge> : null}
-                  {profile && <ProfileEditor profile={profile} onSaved={reload} />}
                 </div>
                 <button
                   type='button'
