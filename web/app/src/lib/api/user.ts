@@ -4,6 +4,7 @@ import { uploadAuthedImage, uploadAuthedVideo, type UploadImageCategory, type Up
 const http = createHttpClient('user')
 
 export type UserProfileResponse = {
+  avatar?: string
   id?: number
   username?: string
   email?: string
@@ -332,6 +333,8 @@ export const userApi = {
     remaining: number
   }>('/user/vip-progress'),
   getProfile: () => http.get<UserProfileResponse>('/user/profile'),
+  updateProfile: (payload: { username?: string; avatar?: string }) =>
+    http.put<{ success: boolean }>('/user/profile', payload),
   getBalance: () => http.get<UserBalanceResponse>('/user/balance'),
   getStats: () => http.get<UserStatsResponse>('/user/stats'),
   getTokenStats: (params: { start_at: string; end_at: string; model?: string; page: number; page_size: number }) =>

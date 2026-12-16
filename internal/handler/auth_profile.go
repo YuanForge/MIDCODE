@@ -22,7 +22,7 @@ func (h *AuthHandler) GetVIPProgress(c *gin.Context) {
 func (h *AuthHandler) GetProfile(c *gin.Context) {
 	userID := c.MustGet("user_id").(int64)
 	user := &model.User{}
-	found, err := db.Engine.ID(userID).Cols("id", "username", "email", "role", "group").Get(user)
+	found, err := db.Engine.ID(userID).Cols("id", "username", "avatar", "email", "role", "group").Get(user)
 	if err != nil || !found {
 		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
 		return
@@ -30,6 +30,7 @@ func (h *AuthHandler) GetProfile(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"id":       user.ID,
 		"username": user.Username,
+		"avatar":   user.Avatar,
 		"email":    user.Email,
 		"role":     user.Role,
 		"group":    user.Group,

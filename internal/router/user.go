@@ -32,6 +32,7 @@ func registerUserRoutes(authed *gin.RouterGroup, deps Dependencies) {
 		user.DELETE("/qq-binding", handler.DeleteQQBinding)
 		user.GET("/vip-progress", deps.Auth.GetVIPProgress)
 		user.GET("/profile", deps.Auth.GetProfile)
+		user.PUT("/profile", deps.Auth.UpdateProfile)
 		user.GET("/credits/received-latest", deps.Auth.LatestReceivedGift)
 		user.POST("/credits/transfer", deps.Auth.TransferCredits)
 		user.GET("/credits/transfer-balance", deps.Auth.GetTransferBalance)

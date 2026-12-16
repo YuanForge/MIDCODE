@@ -10,6 +10,7 @@ import { copyToClipboard } from '@/lib/clipboard'
 import { EmailBinding } from '@/pages/user/profile/EmailBinding'
 import { InviteBinding } from '@/pages/user/profile/InviteBinding'
 import { PasswordForm } from '@/pages/user/profile/PasswordForm'
+import { ProfileEditor } from './profile/ProfileEditor'
 
 import { PageSection } from '@/components/shared/PageSection'
 import { QQBindingCard } from './QQBindingCard'
@@ -79,7 +80,7 @@ export function UserProfilePage() {
             aria-hidden
             className='flex size-14 shrink-0 items-center justify-center rounded-md bg-foreground text-xl font-semibold text-background'
           >
-            {loading ? '?' : initial}
+            {profile?.avatar ? <img className='size-full rounded-md' alt='' src={profile.avatar} /> : loading ? '?' : initial}
           </div>
           <div className='flex min-w-0 flex-col gap-1'>
             {loading ? (
@@ -93,6 +94,7 @@ export function UserProfilePage() {
                 <div className='flex flex-wrap items-center gap-2'>
                   <span className='truncate text-xl font-semibold tracking-tight'>{profile?.username ?? '-'}</span>
                   {profile?.group ? <Badge variant='secondary'>{profile.group}</Badge> : null}
+                  {profile && <ProfileEditor profile={profile} onSaved={reload} />}
                 </div>
                 <button
                   type='button'
