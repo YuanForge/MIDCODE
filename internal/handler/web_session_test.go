@@ -33,7 +33,7 @@ func TestSessionCookieAndOrigin(t *testing.T) {
 	if !browserRequest(c) {
 		t.Fatal("same origin rejected")
 	}
-	s := browserSession{persistent: true, accepted: true, id: 42, version: 1, expires: time.Now().Add(sessionLifetime(true)), sid: randomValue(), secret: randomValue()}
+	s := browserSession{persistent: true, accepted: true, id: 42, version: 1, expires: time.Now().Add(browserLifetime), sid: randomValue(), secret: randomValue()}
 	h.rememberBrowser(c, &s)
 	s.issue(c, h.cfg.JWTSecret)
 	if len(w.Result().Cookies()) != 2 {
@@ -43,7 +43,7 @@ func TestSessionCookieAndOrigin(t *testing.T) {
 		if !cookie.Secure || !cookie.HttpOnly || cookie.Path != "/api/auth/" || cookie.SameSite != http.SameSiteStrictMode {
 			t.Fatal("cookie attributes")
 		}
-		if cookie.Name == refreshCookie && (cookie.MaxAge < 604795 || cookie.MaxAge > 604800) {
+		if cookie.Name == refreshCookie && (cookie.MaxAge < 2591995 || cookie.MaxAge > 2592000) {
 			t.Fatal("wrong expiry")
 		}
 		c.Request.AddCookie(cookie)
@@ -162,7 +162,7 @@ func TestBrowserSessionPostgres(t *testing.T) {
 		}
 		return out
 	}
-	login := fmt.Sprintf(`{"username":"test-session","password":"%s","browser":true,"keep_login":true}`, password)
+	login := fmt.Sprintf(`{"username":"test-session","password":"%s","browser":true}`, password)
 	if call("auth/login", login, "", 403).Code != "CAPTCHA_REQUIRED" {
 		t.Fatal("unrecognized browser skipped challenge")
 	}
@@ -171,7 +171,7 @@ func TestBrowserSessionPostgres(t *testing.T) {
 	}
 	device = &http.Cookie{Name: deviceCookie, Value: h.deviceProof(user.ID, 0, time.Now().Unix()+3600, "")}
 	pending := call("auth/login", login, "", 428)
-	if pending.Token != "" || pending.Agreement.Version == "" {
+	if pending.Token != "" || pending.Agreement.Version == "" || refresh == nil || refresh.MaxAge != 0 {
 		t.Fatal("access before acceptance")
 	}
 	renew := func(sid, ver string, status int) reply {
@@ -180,13 +180,19 @@ func TestBrowserSessionPostgres(t *testing.T) {
 	}
 	renew(pending.SID, "wrong", 428)
 	session := renew(pending.SID, pending.Agreement.Version, 200)
-	if refresh.MaxAge < 604780 || session.Token == "" {
+	if refresh.MaxAge < 2591980 || refresh.MaxAge > 2592000 || session.Token == "" {
 		t.Fatal("missing persistent session")
 	}
 	call("user/profile", "", session.Token, 200)
+	// Simulate a later visit. Rotating the secret must not reset the 30-day clock.
+	_, err = engine.Exec("UPDATE web_sessions SET expires_at=now()+interval '1 day' WHERE sid=?", session.SID)
+	must(err)
 	first := refresh
 	session = renew(session.SID, "", 200)
 	current := refresh
+	if current.MaxAge < 86395 || current.MaxAge > 86400 {
+		t.Fatal("refresh changed the session deadline")
+	}
 	if first.Value == current.Value {
 		t.Fatal("no rotation")
 	}
@@ -206,11 +212,11 @@ func TestBrowserSessionPostgres(t *testing.T) {
 	session = call("auth/login", login, "", 200)
 	other := refresh
 	refresh = nil
-	temporary := call("auth/login", strings.Replace(login, "true}", "false}", 1), "", 200)
-	if refresh.MaxAge != 0 {
-		t.Fatal("session cookie persisted")
+	second := call("auth/login", login, "", 200)
+	if refresh.MaxAge < 2591980 || refresh.MaxAge > 2592000 {
+		t.Fatal("missing 30-day cookie for returning user")
 	}
-	call("user/logout-all", "", temporary.Token, 204)
+	call("user/logout-all", "", second.Token, 204)
 	call("user/profile", "", session.Token, 401)
 	refresh = other
 	renew(session.SID, "", 401)

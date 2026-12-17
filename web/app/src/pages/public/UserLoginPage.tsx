@@ -25,7 +25,6 @@ export function UserLoginPage() {
   const [username, setUsername] = useState(rememberedName)
   const [password, setPassword] = useState('')
   const [rememberLogin, setRememberLogin] = useState(Boolean(username))
-  const [keepLogin, setKeepLogin] = useState(false)
   const [agreementOpen, setAgreementOpen] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
@@ -37,7 +36,7 @@ export function UserLoginPage() {
     setError('')
 
     try {
-      const response = await authApi.login({ username, password, keep_login: keepLogin })
+      const response = await authApi.login({ username, password })
       finishLogin(response)
       rememberName(rememberLogin ? username : '')
       setSiteModePreference('user')
@@ -117,20 +116,13 @@ export function UserLoginPage() {
         </AuthField>
 
         <div className='flex flex-col gap-2.5'>
-          <div className='flex flex-wrap items-center justify-between gap-3'>
-            <Label className='flex cursor-pointer items-center gap-2 text-sm font-normal'>
-              <Checkbox id='user-login-remember' checked={rememberLogin}
-                onCheckedChange={(checked) => setRememberLogin(checked === true)} />
-              记住账号
-            </Label>
-            <Label className='flex cursor-pointer items-center gap-2 text-sm font-normal'>
-              <Checkbox id='user-login-keep' checked={keepLogin}
-                onCheckedChange={(checked) => setKeepLogin(checked === true)} />
-              7 天内自动登录
-            </Label>
-          </div>
+          <Label className='flex w-fit cursor-pointer items-center gap-2 text-sm font-normal'>
+            <Checkbox id='user-login-remember' checked={rememberLogin}
+              onCheckedChange={(checked) => setRememberLogin(checked === true)} />
+            记住账号
+          </Label>
           <p className='text-xs leading-5 text-muted-foreground'>
-            {keepLogin ? '此浏览器 30 天内可减少人机验证。请勿在公共设备上开启。' : '仅在个人设备上开启自动登录。'}
+            此浏览器将保持登录 30 天。使用公共设备后请退出登录。
           </p>
         </div>
 

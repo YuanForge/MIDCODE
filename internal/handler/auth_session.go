@@ -79,7 +79,6 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	var req struct {
 		Username     string `json:"username"`
 		Browser      bool   `json:"browser"`
-		KeepLogin    bool   `json:"keep_login"`
 		Email        string `json:"email"`
 		Password     string `json:"password" binding:"required"`
 		CaptchaToken string `json:"captcha_token"`
@@ -122,7 +121,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	c.Set("role", user.Role)
 	c.Set("auth_type", "password")
 	if req.Browser && user.Role == "user" {
-		h.startSession(c, user, req.KeepLogin)
+		h.startSession(c, user)
 		return
 	}
 	var inviterQR string

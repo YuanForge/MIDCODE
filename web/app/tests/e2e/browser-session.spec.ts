@@ -19,7 +19,8 @@ for (const width of [375, 1280]) {
       if (path === '/api/public/settings') return route.fulfill({ json: { settings: { site_name: 'MIDCODE', user_agreement_content: agreement.content } } })
       if (path === '/api/auth/login') {
         logins++
-        expect(req.postDataJSON()).toMatchObject({ browser: true, keep_login: true, username: 'sample' })
+        expect(req.postDataJSON()).toMatchObject({ browser: true, username: 'sample' })
+        expect(req.postDataJSON()).not.toHaveProperty('keep_login')
         expect(req.headers()['x-midcode-session']).toBe('1')
         return route.fulfill({ status: 428, json: challenge })
       }
@@ -53,11 +54,10 @@ for (const width of [375, 1280]) {
     await page.goto('/login')
     await expect(page.locator('#user-login-username')).toHaveValue('sample')
     await expect(page.locator('#user-login-password')).toHaveValue('')
-    await expect(page.locator('#user-login-keep')).not.toBeChecked()
+    await expect(page.locator('#user-login-keep')).toHaveCount(0)
+    await expect(page.getByText(/保持登录 30 天/)).toBeVisible()
     await expect(page.locator('#user-login-agreement')).toHaveCount(0)
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('old-secret')
-    await page.locator('#user-login-keep').click()
-    await expect(page.locator('#user-login-keep')).toBeChecked()
     await page.locator('#user-login-password').fill('new-secret')
     await page.getByRole('button', { name: '登录', exact: true }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
@@ -86,3 +86,20 @@ for (const width of [375, 1280]) {
     expect(errors).toEqual([])
   })
 }
+
+test('a new browser starts a session without remembering the username', async ({ page }) => {
+  await page.route(url => url.pathname.startsWith('/api/'), route => route.fulfill({ json: {} }))
+  await page.route('**/api/auth/login', route => route.fulfill({
+    json: { session_id: '2'.repeat(64), token: 'short-lived', expires_in: 1800 },
+  }))
+  await page.goto('/login')
+  await expect(page.locator('#user-login-remember')).not.toBeChecked()
+  await page.locator('#user-login-username').fill('sample')
+  await page.locator('#user-login-password').fill('sample-password')
+  const login = page.waitForRequest('**/api/auth/login')
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+  expect((await login).postDataJSON()).toEqual({ browser: true, username: 'sample', password: 'sample-password' })
+  await expect(page).toHaveURL(/\/dashboard$/)
+  expect(await page.evaluate(() => localStorage.getItem('fanapi:user-login:username'))).toBeNull()
+  expect(await page.evaluate(() => localStorage.getItem('fanapi:browser-session'))).toBe('2'.repeat(64))
+})

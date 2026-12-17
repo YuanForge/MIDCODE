@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	refreshCookie  = "__Secure-mid-session"
-	deviceCookie   = "__Secure-mid-device"
-	accessLifetime = 30 * time.Minute
+	refreshCookie   = "__Secure-mid-session"
+	deviceCookie    = "__Secure-mid-device"
+	accessLifetime  = 30 * time.Minute
+	browserLifetime = 30 * 24 * time.Hour
 )
 
 // Only same-origin browser requests can mutate a browser session. Never use
@@ -67,13 +68,6 @@ func (h *AuthHandler) trustedBrowser(c *gin.Context, id, version int64) bool {
 	ts, _, ok := strings.Cut(value, ".")
 	deadline, err := strconv.ParseInt(ts, 10, 64)
 	return ok && err == nil && deadline > time.Now().Unix() && hmac.Equal([]byte(value), []byte(h.deviceProof(id, version, deadline, c.Request.UserAgent())))
-}
-
-func sessionLifetime(keep bool) time.Duration {
-	if keep {
-		return 7 * 24 * time.Hour
-	}
-	return 24 * time.Hour
 }
 
 type browserSession struct {
@@ -167,7 +161,7 @@ func removeBrowserSession(c *gin.Context) error {
 	return err
 }
 
-func (h *AuthHandler) startSession(c *gin.Context, user *model.User, keep bool) {
+func (h *AuthHandler) startSession(c *gin.Context, user *model.User) {
 	a, err := currentAgreement(c)
 	if err != nil {
 		sessionUnavailable(c)
@@ -179,8 +173,8 @@ func (h *AuthHandler) startSession(c *gin.Context, user *model.User, keep bool) 
 		return
 	}
 	s := browserSession{sid: randomValue(), secret: randomValue(), id: user.ID, version: user.SessionVersion,
-		group: user.Group, persistent: keep, agent: sessionDigest(c.Request.UserAgent()), accepted: accepted,
-		expires: time.Now().Add(sessionLifetime(keep))}
+		group: user.Group, persistent: true, agent: sessionDigest(c.Request.UserAgent()), accepted: accepted,
+		expires: time.Now().Add(browserLifetime)}
 	// Pending sessions have no access token and cannot be used without confirmation.
 	if !accepted {
 		s.expires = time.Now().Add(15 * time.Minute)
@@ -188,16 +182,13 @@ func (h *AuthHandler) startSession(c *gin.Context, user *model.User, keep bool) 
 	ctx := c.Request.Context()
 	_, err = db.Engine.DB().ExecContext(ctx, `INSERT INTO web_sessions
  (sid,user_id,version,refresh_hash,persistent,agent,accepted,expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-		s.sid, s.id, s.version, sessionDigest(s.secret), keep, s.agent, accepted, s.expires)
+		s.sid, s.id, s.version, sessionDigest(s.secret), s.persistent, s.agent, accepted, s.expires)
 	if err != nil {
 		sessionUnavailable(c)
 		return
 	}
 	if s.sid[0] == '0' {
 		_, _ = db.Engine.DB().ExecContext(ctx, "DELETE FROM web_sessions WHERE sid IN (SELECT sid FROM web_sessions WHERE expires_at<=now() LIMIT 200)")
-	}
-	if !keep {
-		browserCookie(c, deviceCookie, "", -1)
 	}
 	if !accepted {
 		s.setCookie(c)
@@ -285,10 +276,16 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 		return
 	}
 	defer tx.Rollback()
+	// Only initial agreement acceptance can set a new deadline. Respect the
+	// original lifetime of pending, non-persistent sessions from older clients.
+	lifetime := browserLifetime
+	if !s.persistent {
+		lifetime = 24 * time.Hour
+	}
 	err = tx.QueryRowContext(ctx, `UPDATE web_sessions SET previous_hash=refresh_hash,refresh_hash=$3,
  last_used=now(),accepted=true,expires_at=CASE WHEN accepted THEN expires_at ELSE created_at+$4*interval '1 second' END
  WHERE sid=$1 AND refresh_hash=$2 AND expires_at>now() RETURNING expires_at`,
-		sid, digest, sessionDigest(s.secret), int(sessionLifetime(s.persistent).Seconds())).Scan(&s.expires)
+		sid, digest, sessionDigest(s.secret), int(lifetime.Seconds())).Scan(&s.expires)
 	if errors.Is(err, sql.ErrNoRows) {
 		c.JSON(409, gin.H{"code": "SESSION_ROTATED"})
 		return

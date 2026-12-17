@@ -20,7 +20,7 @@ export const publicApi = {
 }
 
 export const authApi = {
-  login: (payload: { username: string; password: string; keep_login: boolean }) =>
+  login: (payload: { username: string; password: string }) =>
     http.post<SessionResult>('/auth/login', { ...payload, browser: true }, { headers: sessionHeaders }),
   register: (payload: { username: string; email: string; code: string; password: string; invite_code?: string }) =>
     http.post<Record<string, unknown>>('/auth/register', payload),
