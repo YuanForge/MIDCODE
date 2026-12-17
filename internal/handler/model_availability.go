@@ -2,18 +2,16 @@ package handler
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"math"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
 	"fanapi/internal/db"
-	"fanapi/internal/service"
 	"github.com/gin-gonic/gin"
+	"github.com/lib/pq"
 )
 
 type modelAvailabilityLog struct {
@@ -104,49 +102,40 @@ func aggregateModelAvailability(logs []modelAvailabilityLog, visible map[string]
 	return result
 }
 
-func visibleModelNames(ctx *gin.Context) (map[string]struct{}, error) {
-	var grouped []struct {
-		GroupID      int64
-		RoutingModel string
-	}
-	err := db.Engine.SQL(`SELECT gm.group_id, gm.routing_model FROM model_group_models gm
+func visibleModelNames(ctx context.Context, apiKeyID int64) (map[string]struct{}, error) {
+	// Apply key bindings before sharing cached results across identical model sets.
+	const query = `SELECT DISTINCT gm.routing_model FROM model_group_models gm
  JOIN model_groups g ON g.id=gm.group_id AND g.is_active=true
  JOIN channels c ON c.id=gm.channel_id AND c.is_active=true
- JOIN model_providers p ON p.id=c.model_provider_id AND p.is_active=true`).Find(&grouped)
+ JOIN model_providers p ON p.id=c.model_provider_id AND p.is_active=true
+ WHERE $1::bigint = 0 OR EXISTS (
+   SELECT 1 FROM api_key_model_groups a WHERE a.api_key_id=$1 AND a.group_id=gm.group_id
+ )`
+	rows, err := db.Engine.DB().QueryContext(ctx, query, apiKeyID)
 	if err != nil {
 		return nil, err
 	}
-
-	allowedGroups := map[int64]struct{}(nil)
-	if apiKeyID := ctx.GetInt64("api_key_id"); apiKeyID > 0 {
-		bindings, bindingErr := service.LoadAPIKeyModelGroupBindings(ctx.Request.Context(), apiKeyID)
-		if bindingErr != nil {
-			return nil, bindingErr
-		}
-		allowedGroups = make(map[int64]struct{}, len(bindings))
-		for _, binding := range bindings {
-			allowedGroups[binding.GroupID] = struct{}{}
-		}
-	}
+	defer rows.Close()
 	visible := make(map[string]struct{})
-	for _, item := range grouped {
-		if allowedGroups != nil {
-			if _, ok := allowedGroups[item.GroupID]; !ok {
-				continue
-			}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
 		}
-		if name := strings.TrimSpace(item.RoutingModel); name != "" {
+		if name = strings.TrimSpace(name); name != "" {
 			visible[name] = struct{}{}
 		}
 	}
-	return visible, nil
+	return visible, rows.Err()
 }
 
 // GetModelAvailability returns recent real-request health for visible models.
 func GetModelAvailability(c *gin.Context) {
-	visible, err := visibleModelNames(c)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+	defer cancel()
+	visible, err := visibleModelNames(ctx, c.GetInt64("api_key_id"))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "模型统计暂时不可用"})
 		return
 	}
 	if requested, supplied := c.GetQuery("model"); supplied {
@@ -167,39 +156,23 @@ func GetModelAvailability(c *gin.Context) {
 	}
 	sort.Strings(names)
 	key, _ := json.Marshal(names)
-	body, err := availabilityCache.get(c.Request.Context(), string(key), func() ([]byte, error) {
-		return loadModelAvailability(c.Request.Context(), names)
+	body, err := availabilityCache.get(ctx, string(key), func() ([]byte, error) {
+		return loadModelAvailability(ctx, names)
 	})
 	if err != nil {
-		c.JSON(500, gin.H{"error": "模型统计暂时不可用"})
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "模型统计暂时不可用"})
 		return
 	}
 	c.Data(http.StatusOK, "application/json; charset=utf-8", body)
 }
 
-//go:embed model_availability_query.sql
-var availabilityQuery string
-
+// scripts/refresh_model_health.py publishes a complete snapshot in one transaction.
+// Allow several 3-minute refresh cycles of overlap. Never aggregate logs on a read,
+// including on cold starts, a delayed refresh or a missing snapshot table.
 func loadModelAvailability(ctx context.Context, names []string) ([]byte, error) {
-	args := []interface{}{time.Now().Add(-7 * 24 * time.Hour)}
-	placeholders := make([]string, 0, len(names))
-	for i, name := range names {
-		placeholders = append(placeholders, "$"+strconv.Itoa(i+2))
-		args = append(args, name)
-	}
-	// Return one summary per model. The lateral lookup uses the model/time index
-	// and limits recent history independently of the seven-day percentiles.
-	query := strings.Replace(availabilityQuery, "/*models*/", strings.Join(placeholders, ","), 1)
-	// A snapshot is published atomically, including when no models had traffic.
-	// Fall back to raw logs on installations without the refresh job or on expiry.
-	var fresh bool
-	if err := db.Engine.DB().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM model_health_snapshot WHERE computed_at >= now()-interval '3 minutes')`).Scan(&fresh); err == nil && fresh {
-		query = `SELECT model,total,success,latency,ttft,tps,nt,ns,recent FROM model_health_snapshot
- WHERE computed_at >= $1 AND model IN (` + strings.Join(placeholders, ",") + `) ORDER BY model`
-		args[0] = time.Now().Add(-3 * time.Minute)
-	}
-
-	rows, err := db.Engine.DB().QueryContext(ctx, query, args...)
+	const query = `SELECT model,total,success,latency,ttft,tps,nt,ns,recent FROM model_health_snapshot
+ WHERE computed_at >= now() - interval '15 minutes' AND model = ANY($1::text[]) AND total > 0 ORDER BY model`
+	rows, err := db.Engine.DB().QueryContext(ctx, query, pq.Array(names))
 	if err != nil {
 		return nil, err
 	}
