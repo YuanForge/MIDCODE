@@ -319,8 +319,10 @@ func llmProxy(c *gin.Context) {
 	responsesOperation := getResponsesOperation(c)
 	isResponsesCompact := responsesOperation == responsesOperationCompact
 
-	bodyBytes, err := readLLMBody(c.Request.Body, c.Request.ContentLength)
+	reader := ingressReader{Reader: c.Request.Body}
+	bodyBytes, err := readLLMBody(&reader, c.Request.ContentLength)
 	performance.readDone, performance.requestBytes = time.Now(), len(bodyBytes)
+	performance.ingress = ingressStages(c, performance, &reader)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "读取请求体失败"})
 		return

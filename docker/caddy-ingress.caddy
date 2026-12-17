@@ -1,0 +1,3 @@
+# Include inside each MIDCODE API reverse_proxy block. Overwrite any client
+# value. The first field is dispatch time, the second is elapsed milliseconds.
+header_up X-Midcode-Caddy-Time "{time.now.unix_ms} {http.request.duration_ms}"

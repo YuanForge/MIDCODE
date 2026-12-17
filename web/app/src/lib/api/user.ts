@@ -121,6 +121,16 @@ export type UserTask = {
 }
 
 export interface RequestStages {
+  ingress?: {
+    caddy_ms?: number
+    caddy_to_nginx_ms?: number
+    nginx_ms?: number
+    nginx_to_go_ms?: number
+    go_before_read_ms?: number
+    body_first_ms?: number
+    body_rest_ms?: number
+    max_read_ms?: number
+  }
   attempts: number
   request_bytes?: number
   upstream_bytes?: number

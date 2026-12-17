@@ -103,6 +103,7 @@ func New() (*App, error) {
 	} else if err := r.SetTrustedProxies(nil); err != nil {
 		return nil, fmt.Errorf("disable trusted proxies failed: %w", err)
 	}
+	r.Use(handler.CaptureIngressTiming)
 	r.Use(gin.Logger())
 	r.Use(middleware.SecurityAudit())
 	r.Use(gin.Recovery())

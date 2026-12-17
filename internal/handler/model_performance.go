@@ -16,6 +16,7 @@ type requestPerformance struct {
 	holdStarted, holdCharged, holdWritten time.Time
 	chargeTiming                          billing.ChargeTiming
 	atomicHold                            bool
+	ingress                               map[string]float64
 	requestBytes                          int
 	attempts                              int
 	last                                  upstreamTiming
@@ -91,6 +92,9 @@ func (p *requestPerformance) observeText(text string) {
 func (p *requestPerformance) stages(end time.Time) map[string]any {
 	t := p.last
 	s := map[string]any{"attempts": p.attempts, "upstream_bytes": t.bodyBytes}
+	if len(p.ingress) > 0 {
+		s["ingress"] = p.ingress
+	}
 	if t.pool != nil {
 		s["pool"] = t.pool
 	}
