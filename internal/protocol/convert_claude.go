@@ -372,12 +372,12 @@ func claudeRequestToOpenAI(req map[string]interface{}) (map[string]interface{}, 
 					}
 				}
 
-				if toolResultHandled {
+				if toolResultHandled && len(richParts) == 0 {
 					continue // already appended tool messages
 				}
 
 				// Extract tool_use entries from richParts
-				var toolCalls []map[string]interface{}
+				var toolCalls []interface{}
 				var cleanParts []map[string]interface{}
 				for _, rp := range richParts {
 					if tu, ok := rp["_tool_use"].(map[string]interface{}); ok {
@@ -397,6 +397,9 @@ func claudeRequestToOpenAI(req map[string]interface{}) (map[string]interface{}, 
 				outMsg := map[string]interface{}{"role": role}
 				if len(toolCalls) > 0 {
 					outMsg["content"] = nil
+					if len(textParts) > 0 {
+						outMsg["content"] = strings.Join(textParts, "")
+					}
 					outMsg["tool_calls"] = toolCalls
 				} else if hasRich {
 					outMsg["content"] = cleanParts
@@ -419,13 +422,26 @@ func claudeRequestToOpenAI(req map[string]interface{}) (map[string]interface{}, 
 	// tools: Claude format → OpenAI format
 	if tools, ok := req["tools"].([]interface{}); ok && len(tools) > 0 {
 		out["tools"] = convertClaudeToolsToOpenAI(tools)
+		if choice, ok := req["tool_choice"].(map[string]interface{}); ok {
+			switch choice["type"] {
+			case "auto", "none":
+				out["tool_choice"] = choice["type"]
+			case "any":
+				out["tool_choice"] = "required"
+			case "tool":
+				out["tool_choice"] = map[string]interface{}{"type": "function", "function": map[string]interface{}{"name": choice["name"]}}
+			}
+			if disabled, ok := choice["disable_parallel_tool_use"].(bool); ok {
+				out["parallel_tool_calls"] = !disabled
+			}
+		}
 	}
 
 	return out, nil
 }
 
-func convertClaudeToolsToOpenAI(tools []interface{}) []map[string]interface{} {
-	var out []map[string]interface{}
+func convertClaudeToolsToOpenAI(tools []interface{}) []interface{} {
+	var out []interface{}
 	for _, t := range tools {
 		tm, ok := t.(map[string]interface{})
 		if !ok {

@@ -43,6 +43,10 @@ func llmUpstreamPreparationStatus(err error) int {
 	return 500
 }
 
+func passthroughLLMBody(ch *model.Channel, client, upstream string) bool {
+	return ch.PassthroughBody && !(client == protocolClaude && upstream != protocolClaude)
+}
+
 // prepareLLMUpstreamAttempt builds an upstream request from the original
 // client-format map for one specific pool key. It must run for the initial key
 // and every rotation so protocol-derived conversion and request_script output
@@ -65,6 +69,7 @@ func prepareLLMUpstreamAttempt(c *gin.Context, ch *model.Channel, poolKey *model
 		responsesOperation,
 	)
 	proto := target.Protocol
+	passthrough := passthroughLLMBody(ch, clientProto, proto)
 	isResponsesCompact := responsesOperation == responsesOperationCompact
 	needsConversion := !isResponsesCompact && shouldConvertRequestBody(clientProto, proto, source)
 	var request map[string]interface{}
@@ -93,7 +98,7 @@ func prepareLLMUpstreamAttempt(c *gin.Context, ch *model.Channel, poolKey *model
 		return llmUpstreamAttempt{}, newLLMUpstreamPreparationError(400, fmt.Errorf("对话压缩需要 protocol=responses 的上游渠道"))
 	}
 
-	if !ch.PassthroughBody && needsConversion && ch.RequestScript == "" {
+	if !passthrough && needsConversion && ch.RequestScript == "" {
 		working := request
 		if clientProto != protocolOpenAI {
 			norm, normErr := protocol.NormalizeClientRequest(working, clientProto)
@@ -113,7 +118,7 @@ func prepareLLMUpstreamAttempt(c *gin.Context, ch *model.Channel, poolKey *model
 		request = working
 	}
 
-	if !ch.PassthroughBody && ch.RequestScript != "" {
+	if !passthrough && ch.RequestScript != "" {
 		mapped, scriptErr := script.RunMapRequest(ch.RequestScript, request, poolKeyValue)
 		if scriptErr != nil {
 			return llmUpstreamAttempt{}, newLLMUpstreamPreparationError(500, fmt.Errorf("入参映射错误: %w", scriptErr))

@@ -69,8 +69,21 @@ func openAIToResponsesRequest(req map[string]interface{}) (map[string]interface{
 				continue
 			}
 
+			if role == "tool" {
+				input = append(input, map[string]interface{}{"type": "function_call_output", "call_id": msg["tool_call_id"], "output": msg["content"]})
+				continue
+			}
 			item := map[string]interface{}{"role": role}
-			switch c := msg["content"].(type) {
+			content := msg["content"]
+			// Claude normalization builds typed parts without a JSON round trip.
+			if typed, ok := content.([]map[string]interface{}); ok {
+				parts := make([]interface{}, len(typed))
+				for i, part := range typed {
+					parts[i] = part
+				}
+				content = parts
+			}
+			switch c := content.(type) {
 			case string:
 				item["content"] = c
 			case []interface{}:
@@ -114,7 +127,17 @@ func openAIToResponsesRequest(req map[string]interface{}) (map[string]interface{
 			default:
 				item["content"] = c
 			}
-			input = append(input, item)
+			calls, _ := msg["tool_calls"].([]interface{})
+			if len(calls) == 0 || (item["content"] != nil && item["content"] != "") {
+				input = append(input, item)
+			}
+			for _, raw := range calls {
+				call, _ := raw.(map[string]interface{})
+				fn, _ := call["function"].(map[string]interface{})
+				if fn != nil {
+					input = append(input, map[string]interface{}{"type": "function_call", "call_id": call["id"], "name": fn["name"], "arguments": fn["arguments"]})
+				}
+			}
 		}
 	}
 
@@ -127,6 +150,17 @@ func openAIToResponsesRequest(req map[string]interface{}) (map[string]interface{
 
 	if tools, ok := req["tools"].([]interface{}); ok && len(tools) > 0 {
 		out["tools"] = convertOpenAIToolsToResponses(tools)
+		if choice, ok := req["tool_choice"]; ok {
+			out["tool_choice"] = choice
+			if obj, ok := choice.(map[string]interface{}); ok {
+				if fn, ok := obj["function"].(map[string]interface{}); ok {
+					out["tool_choice"] = map[string]interface{}{"type": "function", "name": fn["name"]}
+				}
+			}
+		}
+		if parallel, ok := req["parallel_tool_calls"].(bool); ok {
+			out["parallel_tool_calls"] = parallel
+		}
 	}
 
 	return out, nil
@@ -496,6 +530,14 @@ func openAIToResponsesSync(body []byte) ([]byte, error) {
 
 // responsesToOpenAISync converts an OpenAI Responses API sync response to
 // OpenAI chat/completions format.
+func responseToolCall(item map[string]interface{}) map[string]interface{} {
+	id, _ := item["call_id"].(string)
+	if id == "" {
+		id, _ = item["id"].(string)
+	}
+	return map[string]interface{}{"type": "function", "id": id, "function": map[string]interface{}{"name": item["name"], "arguments": item["arguments"]}}
+}
+
 func responsesToOpenAISync(body []byte) ([]byte, error) {
 	var resp map[string]interface{}
 	if err := json.Unmarshal(body, &resp); err != nil {
@@ -506,10 +548,15 @@ func responsesToOpenAISync(body []byte) ([]byte, error) {
 	modelName, _ := resp["model"].(string)
 
 	var textBuilder strings.Builder
+	var calls []interface{}
 	if output, ok := resp["output"].([]interface{}); ok {
 		for _, item := range output {
 			im, ok := item.(map[string]interface{})
 			if !ok {
+				continue
+			}
+			if im["type"] == "function_call" {
+				calls = append(calls, responseToolCall(im))
 				continue
 			}
 			content, _ := im["content"].([]interface{})
@@ -539,6 +586,15 @@ func responsesToOpenAISync(body []byte) ([]byte, error) {
 		}
 	}
 
+	msg := map[string]interface{}{"role": "assistant", "content": textBuilder.String()}
+	finish := "stop"
+	if len(calls) > 0 {
+		msg["tool_calls"] = calls
+		finish = "tool_calls"
+	}
+	if resp["status"] == "incomplete" {
+		finish = "length"
+	}
 	out := map[string]interface{}{
 		"id":      id,
 		"object":  "chat.completion",
@@ -546,12 +602,9 @@ func responsesToOpenAISync(body []byte) ([]byte, error) {
 		"model":   modelName,
 		"choices": []interface{}{
 			map[string]interface{}{
-				"index": 0,
-				"message": map[string]interface{}{
-					"role":    "assistant",
-					"content": textBuilder.String(),
-				},
-				"finish_reason": "stop",
+				"index":         0,
+				"message":       msg,
+				"finish_reason": finish,
 			},
 		},
 		"usage": map[string]interface{}{

@@ -33,11 +33,11 @@ func sendLLMRequest(c *gin.Context, ch *model.Channel, reqData map[string]interf
 }
 
 func sendMeasuredLLMRequest(c *gin.Context, ch *model.Channel, reqData map[string]interface{}, poolKey *model.PoolKey, channelProtocol string, resolvedModel string, isStream bool, op string, performance *requestPerformance) (map[string]string, *http.Response, error) {
-	// passthrough_body=true：直接使用客户端原始请求体，不做任何序列化/修改
+	// A converted Messages request must never be overwritten by the original bytes.
 	var body []byte
 	contentType := "application/json"
 	imageMultipart := isOpenAIImageRoute(matchedLLMRoute(c)) && c.Request.MultipartForm != nil
-	if ch.PassthroughBody {
+	if passthroughLLMBody(ch, c.GetString("client_proto"), channelProtocol) {
 		if rb, ok := c.Get("raw_body"); ok {
 			if rawBytes, ok := rb.([]byte); ok {
 				body = rawBytes
@@ -214,6 +214,18 @@ func resolveLLMUpstreamTarget(baseURL, route, channelProtocol, resolvedModel str
 		return fixedTarget
 	}
 
+	if route == "/v1/messages" {
+		// Messages clients use the channel's wire protocol, including pool overrides.
+		switch channelProtocol {
+		case protocolResponses:
+			route = "/v1/responses"
+		case protocolOpenAI:
+			route = "/v1/chat/completions"
+		case protocolClaude:
+			parsed.Path = route
+			return llmUpstreamTarget{URL: parsed.String(), Protocol: channelProtocol, Dynamic: true}
+		}
+	}
 	switch route {
 	case "/v1/chat/completions":
 		parsed.Path = "/v1/chat/completions"

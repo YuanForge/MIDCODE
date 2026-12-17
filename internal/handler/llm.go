@@ -143,6 +143,7 @@ func LLMProxy(c *gin.Context) {
 // @Router       /v1/messages [post]
 func ClaudeProxy(c *gin.Context) {
 	c.Set("client_proto", protocolClaude)
+	c.Set(llmRouteContextKey, "/v1/messages")
 	llmProxy(c)
 }
 

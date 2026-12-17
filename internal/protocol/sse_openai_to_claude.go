@@ -106,11 +106,12 @@ func (o *openAIToClaudeSSE) messageStartLines() []string {
 	msg := map[string]interface{}{
 		"type": "message_start",
 		"message": map[string]interface{}{
-			"id":    o.msgID,
-			"type":  "message",
-			"role":  "assistant",
-			"model": o.model,
-			"usage": map[string]interface{}{"input_tokens": o.inputTokens, "output_tokens": 0},
+			"id":      o.msgID,
+			"type":    "message",
+			"content": []interface{}{},
+			"role":    "assistant",
+			"model":   o.model,
+			"usage":   map[string]interface{}{"input_tokens": o.inputTokens, "output_tokens": 0},
 		},
 	}
 	b, _ := json.Marshal(msg)
@@ -285,7 +286,7 @@ func (o *openAIToClaudeSSE) stopEvents() []string {
 	msgDelta := map[string]interface{}{
 		"type":  "message_delta",
 		"delta": map[string]interface{}{"stop_reason": stopReason, "stop_sequence": nil},
-		"usage": map[string]interface{}{"output_tokens": outTok},
+		"usage": map[string]interface{}{"input_tokens": o.inputTokens, "output_tokens": outTok},
 	}
 	b, _ := json.Marshal(msgDelta)
 	out = append(out,
