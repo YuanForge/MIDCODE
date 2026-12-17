@@ -28,6 +28,8 @@ func securityAudit(write func(*model.AdminAuditLog)) gin.HandlerFunc {
 		switch route {
 		case "/auth/login":
 			action = "security.login"
+		case "/user/logout-all":
+			action = "security.logout_all"
 		case "/auth/forgot-password":
 			action = "security.password_reset_request"
 		case "/auth/reset-password":

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"strconv"
 	"strings"
 	"time"
 
@@ -101,7 +102,21 @@ func (s *Service) Issue(ctx context.Context, ip, purpose, subject string) (Publi
 	default:
 		return PublicData{}, ErrLimited
 	}
-	out, solution, e := generate()
+	var out PublicData
+	var solution json.RawMessage
+	var e error
+	standard := false
+	if purpose == "login" {
+		standard, e = s.LoginRisk(ctx, ip, subject)
+		if e != nil {
+			return out, e
+		}
+	}
+	if purpose == "login" && !standard {
+		out, solution, e = generateKind(3) // one horizontal slide
+	} else {
+		out, solution, e = generate()
+	}
 	if e != nil {
 		return out, e
 	}
@@ -162,6 +177,32 @@ func (s *Service) Familiar(ctx context.Context, ip, account, passwordVersion str
 	}
 	n, e := s.redis.Exists(ctx, prefix+"familiar:"+s.digest(ip, account, passwordVersion)).Result()
 	return n > 0, e
+}
+
+func (s *Service) failureKeys(ip, subject string) []string {
+	return []string{prefix + "fail:" + s.digest("login", strings.ToLower(strings.TrimSpace(subject))), prefix + "fail:" + s.digest("ip", ip)}
+}
+
+func (s *Service) LoginFailed(ctx context.Context, ip, subject string) {
+	for _, key := range s.failureKeys(ip, subject) {
+		rateScript.Run(ctx, s.redis, []string{key}, 600)
+	}
+}
+
+func (s *Service) LoginRisk(ctx context.Context, ip, subject string) (bool, error) {
+	counts, err := s.redis.MGet(ctx, s.failureKeys(ip, subject)...).Result()
+	if err != nil {
+		return false, err
+	}
+	n := func(i int) int {
+		raw, _ := counts[i].(string)
+		v, _ := strconv.Atoi(raw)
+		return v
+	}
+	if n(0) >= 12 || n(1) >= 60 {
+		return false, ErrLimited
+	}
+	return n(0) >= 3 || n(1) >= 12, nil
 }
 
 // Called only after successful authentication, never on challenge verification alone.

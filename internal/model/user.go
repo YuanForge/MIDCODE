@@ -3,6 +3,7 @@ package model
 import "time"
 
 type User struct {
+	SessionVersion  int64     `xorm:"notnull default(0) 'session_version'" json:"-"`
 	Avatar          string    `xorm:"text 'avatar'" json:"-"`
 	ID              int64     `xorm:"pk autoincr 'id'" json:"id"`
 	Username        string    `xorm:"unique 'username'" json:"username"` // 注册用户名（唯一，可空留给老数据）

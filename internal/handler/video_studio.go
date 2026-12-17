@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"fanapi/internal/cache"
@@ -19,10 +20,15 @@ import (
 type videoStudioSession struct {
 	UserID  int64  `json:"user_id"`
 	Version string `json:"version"`
+	SID     string `json:"sid,omitempty"`
 }
 
 func videoStudioVersion(user model.User) string {
-	sum := sha256.Sum256([]byte(os.Getenv("TOONFLOW_HANDOFF_SECRET") + ":" + user.PasswordHash))
+	data := os.Getenv("TOONFLOW_HANDOFF_SECRET") + ":" + user.PasswordHash
+	if user.SessionVersion != 0 {
+		data += ":" + strconv.FormatInt(user.SessionVersion, 10)
+	}
+	sum := sha256.Sum256([]byte(data))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -68,7 +74,7 @@ func (h *AuthHandler) CreateVideoStudioHandoff(c *gin.Context) {
 		c.Status(500)
 		return
 	}
-	data, _ := json.Marshal(videoStudioSession{uid, videoStudioVersion(user)})
+	data, _ := json.Marshal(videoStudioSession{UserID: uid, Version: videoStudioVersion(user), SID: c.GetString("browser_session")})
 	if cache.Client.Set(c.Request.Context(), videoStudioCacheKey("ticket", token), data, time.Minute).Err() != nil {
 		c.Status(503)
 		return
@@ -122,7 +128,11 @@ func videoStudioReadSession(c *gin.Context, kind string, consume bool) (videoStu
 		return session, false
 	}
 	var user model.User
-	found, err := db.Engine.Where("id = ? AND is_active = true", session.UserID).Get(&user)
+	query := db.Engine.Where("id = ? AND is_active = true", session.UserID)
+	if session.SID != "" {
+		query = query.And("EXISTS (SELECT 1 FROM web_sessions s WHERE s.sid=? AND s.user_id=users.id AND s.accepted AND s.version=users.session_version AND s.expires_at>now())", session.SID)
+	}
+	found, err := query.Get(&user)
 	if err != nil {
 		c.Status(503)
 		return session, false

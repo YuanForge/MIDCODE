@@ -78,6 +78,8 @@ func (h *AuthHandler) Register(c *gin.Context) {
 func (h *AuthHandler) Login(c *gin.Context) {
 	var req struct {
 		Username     string `json:"username"`
+		Browser      bool   `json:"browser"`
+		KeepLogin    bool   `json:"keep_login"`
 		Email        string `json:"email"`
 		Password     string `json:"password" binding:"required"`
 		CaptchaToken string `json:"captcha_token"`
@@ -92,10 +94,13 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	}
 	c.Set("security_account", usernameOrEmail)
 	if usernameOrEmail == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请输入用户名或邮筱"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请输入用户名或邮箱"})
 		return
 	}
-	familiar, checkErr := h.loginIsFamiliar(c, usernameOrEmail)
+	if req.Browser && !browserRequest(c) {
+		return
+	}
+	familiar, checkErr := h.loginIsFamiliar(c, usernameOrEmail, req.Browser)
 	if checkErr != nil {
 		captchaError(c, checkErr)
 		return
@@ -105,14 +110,21 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	}
 	token, user, err := service.Login(c.Request.Context(), usernameOrEmail, req.Password, h.cfg)
 	if err != nil {
+		h.captcha.LoginFailed(c.Request.Context(), h.captchaIP(c), usernameOrEmail)
 		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
 		return
 	}
-	_ = h.captcha.Remember(c.Request.Context(), h.captchaIP(c), strconv.FormatInt(user.ID, 10), user.PasswordHash)
+	if !req.Browser || user.Role != "user" {
+		_ = h.captcha.Remember(c.Request.Context(), h.captchaIP(c), strconv.FormatInt(user.ID, 10), user.PasswordHash)
+	}
 	// 如果用户是被客服邀请的，返回该客服的微信二维码
 	c.Set("user_id", user.ID)
 	c.Set("role", user.Role)
 	c.Set("auth_type", "password")
+	if req.Browser && user.Role == "user" {
+		h.startSession(c, user, req.KeepLogin)
+		return
+	}
 	var inviterQR string
 	if user.InviterID != nil {
 		inviter := &model.User{}

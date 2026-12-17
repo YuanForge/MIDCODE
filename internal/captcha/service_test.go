@@ -65,6 +65,29 @@ func issueAnswer(t *testing.T, s *Service) (PublicData, Answer) {
 	}
 	return p, solutionAnswer(t, c)
 }
+func TestLoginChallengesEscalateAndRecover(t *testing.T) {
+	s, redis := testService(t)
+	ctx := context.Background()
+	p, _ := issueAnswer(t, s)
+	if p.Kind != "slide" {
+		t.Fatal("expected a single slide")
+	}
+	for i := 0; i < 12; i++ {
+		stepUp, err := s.LoginRisk(ctx, "8.8.4.4", "alice")
+		if err != nil || stepUp != (i >= 3) {
+			t.Fatalf("wrong risk for %d failures", i)
+		}
+		s.LoginFailed(ctx, "8.8.4.4", "alice")
+	}
+	if _, err := s.LoginRisk(ctx, "8.8.4.4", "Alice"); !errors.Is(err, ErrLimited) {
+		t.Fatal("failure limit not applied")
+	}
+	redis.FastForward(11 * time.Minute)
+	if stepUp, err := s.LoginRisk(ctx, "8.8.4.4", "alice"); err != nil || stepUp {
+		t.Fatal("rate window never expired")
+	}
+}
+
 func TestAllGeneratorsAndAnswers(t *testing.T) {
 	for i, k := range kinds {
 		t.Run(k, func(t *testing.T) {

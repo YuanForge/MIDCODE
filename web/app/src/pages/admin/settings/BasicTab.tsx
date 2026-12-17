@@ -61,8 +61,12 @@ export function BasicTab({
           rows={10}
           kind='large'
           placeholder={AGREEMENT_SAMPLE}
-          hint='支持 Markdown；留空时登录页使用上方协议地址，若两者都为空则仅显示确认文字。'
+          hint='支持 Markdown。正文留空时使用上方链接，两项都为空时不要求确认。更新正文或链接后，用户需重新确认。'
           {...bind('user_agreement_content')}
+        />
+        <TextRow label='协议版本标识' placeholder='可选，例如 2026-12-17'
+          hint='外部协议内容更新但链接不变时，修改此标识可要求用户重新确认。'
+          {...bind('user_agreement_version')}
         />
       </SettingGroup>
 

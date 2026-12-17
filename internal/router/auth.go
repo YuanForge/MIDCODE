@@ -10,6 +10,8 @@ func registerAuthRoutes(r *gin.Engine, deps Dependencies) {
 		auth.POST("/send-code", deps.Auth.SendCode)
 		auth.POST("/register", deps.Auth.Register)
 		auth.POST("/login", deps.Auth.Login)
+		auth.POST("/refresh", deps.Auth.Refresh)
+		auth.POST("/logout", deps.Auth.Logout)
 		auth.POST("/forgot-password", deps.Auth.ForgotPassword)
 		auth.POST("/reset-password", deps.Auth.ResetPassword)
 	}

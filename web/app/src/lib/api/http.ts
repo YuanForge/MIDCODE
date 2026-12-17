@@ -4,6 +4,7 @@ import axios from 'axios'
 import type { AxiosRequestConfig } from 'axios'
 
 import { clearRoleToken, getRoleToken } from '@/lib/auth/storage'
+import { freshUserToken, invalidateSession } from '@/lib/auth/session'
 
 type Role = 'user' | 'admin' | 'vendor' | 'reseller'
 
@@ -21,9 +22,9 @@ export function createHttpClient(role?: Role): HttpClient {
     timeout: 30000,
   })
 
-  client.interceptors.request.use((config) => {
+  client.interceptors.request.use(async (config) => {
     if (role) {
-      const token = getRoleToken(role)
+      const token = role === 'user' ? await freshUserToken() : getRoleToken(role)
       if (token) config.headers.Authorization = `Bearer ${token}`
     }
     return config
@@ -48,7 +49,9 @@ export function createHttpClient(role?: Role): HttpClient {
         }
       }
       if (error.response?.status === 401 && role) {
-        clearRoleToken(role)
+        if (role === 'user') {
+          if (!invalidateSession(config?.headers.Authorization)) return Promise.reject(error)
+        } else clearRoleToken(role)
         const loginPaths: Record<string, string> = {
           user: '/login',
           admin: '/admin/login',

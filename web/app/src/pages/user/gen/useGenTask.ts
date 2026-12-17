@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { freshInvokeHeaders } from '@/lib/api/request-auth'
 
 export type TaskPhase = 'idle' | 'polling' | 'done' | 'failed'
 export type TaskVerdict<T> = { phase: 'pending' } | { phase: 'done'; result: T } | { phase: 'failed'; message: string }
@@ -32,7 +33,7 @@ export function useGenTask<T>({
 
     const tick = async () => {
       try {
-        const response = await fetch(`/v1/tasks/${taskId}`, { headers })
+        const response = await fetch(`/v1/tasks/${taskId}`, { headers: await freshInvokeHeaders(headers) })
         if (!response.ok || cancelled) return
         const verdict = latest.current.interpret(await response.json())
         if (cancelled || verdict.phase === 'pending') return

@@ -81,7 +81,7 @@ func Login(ctx context.Context, usernameOrEmail, password string, cfg *config.Se
 	user := &model.User{}
 	// 先尝试用户名登录，失败再尝试邂算
 	found, err := db.Engine.Where("username = ?", usernameOrEmail).
-		Cols("id", "username", "email", "password_hash", "role", "group", "is_active", "frozen_reason", "inviter_id").
+		Cols("id", "username", "email", "session_version", "password_hash", "role", "group", "is_active", "frozen_reason", "inviter_id").
 		Get(user)
 	if err != nil {
 		log.Printf("[login] db error (username lookup): %v", err)
@@ -89,7 +89,7 @@ func Login(ctx context.Context, usernameOrEmail, password string, cfg *config.Se
 	}
 	if !found {
 		found, err = db.Engine.Where("email = ?", usernameOrEmail).
-			Cols("id", "username", "email", "password_hash", "role", "group", "is_active", "frozen_reason", "inviter_id").
+			Cols("id", "username", "email", "session_version", "password_hash", "role", "group", "is_active", "frozen_reason", "inviter_id").
 			Get(user)
 		if err != nil {
 			log.Printf("[login] db error (email lookup): %v", err)
@@ -113,6 +113,7 @@ func Login(ctx context.Context, usernameOrEmail, password string, cfg *config.Se
 	exp := time.Now().Add(time.Duration(cfg.JWTExpireHours) * time.Hour)
 	claims := jwt.MapClaims{
 		"sub":   user.ID,
+		"sv":    user.SessionVersion,
 		"role":  user.Role,
 		"group": user.Group,
 		"exp":   exp.Unix(),
@@ -127,7 +128,7 @@ func Login(ctx context.Context, usernameOrEmail, password string, cfg *config.Se
 func LoginOrRegisterWithOpenID(ctx context.Context, openid, nickname string, inviterID *int64, cfg *config.ServerConfig) (string, *model.User, error) {
 	user := &model.User{}
 	found, err := db.Engine.Where("wechat_openid = ?", openid).
-		Cols("id", "username", "email", "password_hash", "role", "group", "is_active", "invite_code", "inviter_id", "wechat_openid").
+		Cols("id", "username", "email", "session_version", "password_hash", "role", "group", "is_active", "invite_code", "inviter_id", "wechat_openid").
 		Get(user)
 	if err != nil {
 		return "", nil, fmt.Errorf("内部错误，请稍后重试")
@@ -157,7 +158,7 @@ func LoginOrRegisterWithOpenID(ctx context.Context, openid, nickname string, inv
 		if _, err := db.Engine.Insert(user); err != nil {
 			// 并发重复注册时再次查询
 			if found2, _ := db.Engine.Where("wechat_openid = ?", openid).
-				Cols("id", "username", "email", "password_hash", "role", "group", "is_active", "invite_code", "inviter_id", "wechat_openid").
+				Cols("id", "username", "email", "session_version", "password_hash", "role", "group", "is_active", "invite_code", "inviter_id", "wechat_openid").
 				Get(user); !found2 {
 				return "", nil, fmt.Errorf("注册失败，请稍后重试")
 			}
@@ -169,6 +170,7 @@ func LoginOrRegisterWithOpenID(ctx context.Context, openid, nickname string, inv
 	exp := time.Now().Add(time.Duration(cfg.JWTExpireHours) * time.Hour)
 	claims := jwt.MapClaims{
 		"sub":   user.ID,
+		"sv":    user.SessionVersion,
 		"role":  user.Role,
 		"group": user.Group,
 		"exp":   exp.Unix(),
@@ -219,7 +221,7 @@ func ResetPasswordByEmail(ctx context.Context, email, code, newPassword string) 
 	if err != nil {
 		return err
 	}
-	affected, err := db.Engine.Where("email = ?", email).Cols("password_hash").
+	affected, err := db.Engine.Where("email = ?", email).Incr("session_version").Cols("password_hash").
 		Update(&model.User{PasswordHash: string(hash)})
 	if err != nil {
 		return err

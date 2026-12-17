@@ -14,41 +14,18 @@ import { Label } from '@/components/ui/label'
 import { useSiteSettings } from '@/hooks/use-site-settings'
 import { getApiErrorMessage } from '@/lib/api/http'
 import { authApi } from '@/lib/api/public'
-import { setRoleToken, setSiteModePreference } from '@/lib/auth/storage'
-
-const REMEMBER_LOGIN_KEY = 'fanapi:user-login:remembered'
-
-type RememberedLogin = {
-  username?: string
-  password?: string
-}
-
-/** Reads the remembered login once, while the page is created, so no effect has to copy it into state. */
-function readRemembered(): RememberedLogin | null {
-  try {
-    const raw = window.localStorage.getItem(REMEMBER_LOGIN_KEY)
-    if (!raw) return null
-    return JSON.parse(raw) as RememberedLogin
-  } catch {
-    try {
-      window.localStorage.removeItem(REMEMBER_LOGIN_KEY)
-    } catch {
-      // storage is not available; there is nothing to clean up
-    }
-    return null
-  }
-}
+import { setSiteModePreference } from '@/lib/auth/storage'
+import { finishLogin, rememberedName, rememberName, showAgreement } from '@/lib/auth/session'
 
 const linkClass = 'font-medium text-brand underline-offset-4 hover:underline'
 
 export function UserLoginPage() {
   const navigate = useNavigate()
   const { settings } = useSiteSettings()
-  const [remembered] = useState(readRemembered)
-  const [username, setUsername] = useState(remembered?.username ?? '')
-  const [password, setPassword] = useState(remembered?.password ?? '')
-  const [rememberLogin, setRememberLogin] = useState(Boolean(remembered?.username || remembered?.password))
-  const [agreementAccepted, setAgreementAccepted] = useState(false)
+  const [username, setUsername] = useState(rememberedName)
+  const [password, setPassword] = useState('')
+  const [rememberLogin, setRememberLogin] = useState(Boolean(username))
+  const [keepLogin, setKeepLogin] = useState(false)
   const [agreementOpen, setAgreementOpen] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
@@ -56,24 +33,22 @@ export function UserLoginPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!agreementAccepted) {
-      setError('请先阅读并同意用户协议')
-      return
-    }
     setSubmitting(true)
     setError('')
 
     try {
-      const response = await authApi.login({ username, password })
-      if (rememberLogin) {
-        window.localStorage.setItem(REMEMBER_LOGIN_KEY, JSON.stringify({ username, password }))
-      } else {
-        window.localStorage.removeItem(REMEMBER_LOGIN_KEY)
-      }
-      setRoleToken('user', response.token)
+      const response = await authApi.login({ username, password, keep_login: keepLogin })
+      finishLogin(response)
+      rememberName(rememberLogin ? username : '')
       setSiteModePreference('user')
-      navigate('/dashboard')
+      navigate('/dashboard', { replace: true })
     } catch (err) {
+      if (showAgreement(err)) {
+        setPassword('')
+        rememberName(rememberLogin ? username : '')
+        setSiteModePreference('user')
+        return
+      }
       setError(getApiErrorMessage(err))
     } finally {
       setSubmitting(false)
@@ -141,54 +116,22 @@ export function UserLoginPage() {
           </div>
         </AuthField>
 
-        <div className='flex flex-col gap-3 text-sm'>
-          <div className='flex items-center gap-2 text-muted-foreground'>
-            <Checkbox
-              id='user-login-remember'
-              checked={rememberLogin}
-              onCheckedChange={(checked) => setRememberLogin(checked === true)}
-              aria-label='记住账户密码'
-            />
-            <Label htmlFor='user-login-remember' className='cursor-pointer text-sm font-normal'>
-              记住账户密码
+        <div className='flex flex-col gap-2.5'>
+          <div className='flex flex-wrap items-center justify-between gap-3'>
+            <Label className='flex cursor-pointer items-center gap-2 text-sm font-normal'>
+              <Checkbox id='user-login-remember' checked={rememberLogin}
+                onCheckedChange={(checked) => setRememberLogin(checked === true)} />
+              记住账号
+            </Label>
+            <Label className='flex cursor-pointer items-center gap-2 text-sm font-normal'>
+              <Checkbox id='user-login-keep' checked={keepLogin}
+                onCheckedChange={(checked) => setKeepLogin(checked === true)} />
+              7 天内自动登录
             </Label>
           </div>
-          <div className='flex items-start gap-2 text-muted-foreground'>
-            <Checkbox
-              id='user-login-agreement'
-              className='mt-0.5'
-              checked={agreementAccepted}
-              onCheckedChange={(checked) => setAgreementAccepted(checked === true)}
-              aria-label='同意用户协议'
-            />
-            <span className='text-sm leading-5 font-normal'>
-              我已阅读并同意
-              {agreementContent ? (
-                <button
-                  type='button'
-                  className={linkClass}
-                  onClick={(event) => {
-                    event.preventDefault()
-                    setAgreementOpen(true)
-                  }}
-                >
-                  《用户协议》
-                </button>
-              ) : settings.userAgreementUrl ? (
-                <a
-                  className={linkClass}
-                  href={settings.userAgreementUrl}
-                  target='_blank'
-                  rel='noreferrer'
-                  onClick={(event) => event.stopPropagation()}
-                >
-                  《用户协议》
-                </a>
-              ) : (
-                <span className='font-medium text-foreground'>《用户协议》</span>
-              )}
-            </span>
-          </div>
+          <p className='text-xs leading-5 text-muted-foreground'>
+            {keepLogin ? '此浏览器 30 天内可减少人机验证。请勿在公共设备上开启。' : '仅在个人设备上开启自动登录。'}
+          </p>
         </div>
 
         {error ? (
@@ -207,6 +150,16 @@ export function UserLoginPage() {
             '登录'
           )}
         </Button>
+        {(agreementContent || settings.userAgreementUrl) && (
+          <p className='text-center text-xs leading-5 text-muted-foreground'>
+            {agreementContent ? (
+              <button type='button' className={linkClass} onClick={() => setAgreementOpen(true)}>《用户协议》</button>
+            ) : (
+              <a className={linkClass} href={settings.userAgreementUrl} target='_blank' rel='noreferrer'>《用户协议》</a>
+            )}
+            仅首次登录或更新时需确认
+          </p>
+        )}
       </form>
 
       <Dialog open={agreementOpen} onOpenChange={setAgreementOpen}>

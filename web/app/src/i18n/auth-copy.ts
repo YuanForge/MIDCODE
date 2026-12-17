@@ -1,12 +1,12 @@
 import { useTranslation } from 'react-i18next'
 const en = {
  platform:'Developer platform', access:'Unified AI access', headline:'Build, observe, and scale from one place.', intro:'Manage API access, usage, billing, and generation tools in one workspace.',
- login:'Sign in', loginTitle:'Sign in to your account', loginDesc:'Manage API keys, usage, billing and generation tasks.', username:'Username / email', password:'Password', forgot:'Forgot password?', remember:'Remember account and password', agree:'I have read and agree to ', agreement:'User agreement', agreeError:'Please read and accept the user agreement.', noAccount:'No account yet?', register:'Sign up', busy:'Please wait…', show:'Show password', hide:'Hide password',
+ login:'Sign in', loginTitle:'Sign in to your account', loginDesc:'Manage API keys, usage, billing and generation tasks.', username:'Username / email', password:'Password', forgot:'Forgot password?', remember:'Remember account', agree:'I have read and agree to ', agreement:'User agreement', agreeError:'Please read and accept the user agreement.', noAccount:'No account yet?', register:'Sign up', busy:'Please wait…', show:'Show password', hide:'Hide password',
  recover:'Reset password', recoverDesc:'Use the email linked to your account to reset your password.', email:'Email', code:'Verification code', send:'Send code', resend:'Resend code', newPassword:'New password', confirm:'Confirm password', reset:'Reset password', back:'Back to sign in', sent:'If this email is linked to an account, a code will be sent. It expires in 5 minutes. Check your inbox and spam folder.', done:'Password reset. Sign in with your new password.', mismatch:'Passwords do not match.', length:'Use 8–128 characters.', required:'Sign in to use this feature', browse:'You can continue browsing models, documentation and tutorials.', models:'Browse models', failed:'Request failed. Please try again.', invalid:'Incorrect account or password.', invalidCode:'The code is invalid or expired. Please request a new code.', admin:'Admin console', operations:'Operations workspace', adminTitle:'Manage the platform with confidence.', adminDesc:'Secure access to operations, permissions, billing and system settings.'
 }
 type Copy = typeof en
-const zh: Copy = { platform:'开发者平台',access:'统一 AI 接入',headline:'一个控制台，连接 AI 工作流。',intro:'统一管理 API 接入、用量、账单和内容生成，让开发更简单。',login:'登录',loginTitle:'登录用户端',loginDesc:'管理 API 密钥、调用统计、账单余额和生成任务。',username:'用户名 / 邮箱',password:'密码',forgot:'忘记密码？',remember:'记住账户密码',agree:'我已阅读并同意',agreement:'用户协议',agreeError:'请先阅读并同意用户协议。',noAccount:'还没有账号？',register:'立即注册',busy:'处理中…',show:'显示密码',hide:'隐藏密码',recover:'找回密码',recoverDesc:'通过账号绑定邮箱验证身份并设置新密码。',email:'邮箱',code:'验证码',send:'发送验证码',resend:'重新发送',newPassword:'新密码',confirm:'确认新密码',reset:'重置密码',back:'返回登录',sent:'如果邮箱已绑定账号，验证码将发送至该邮箱，5 分钟内有效。请检查收件箱及垃圾邮件。',done:'密码已重置，请使用新密码登录。',mismatch:'两次输入的密码不一致。',length:'密码长度须为 8–128 个字符。',required:'登录后使用此功能',browse:'你可以继续浏览模型列表、接口文档和教程。',models:'浏览模型列表',failed:'请求失败，请稍后重试。',invalid:'用户名或密码错误。',invalidCode:'验证码无效或已过期，请重新获取。',admin:'管理控制台',operations:'平台运维工作台',adminTitle:'安全、高效地管理平台。',adminDesc:'统一管理平台运营、权限、账单和系统设置。'}
-const tw: Copy = {...zh,platform:'開發者平台',access:'統一 AI 接入',headline:'一個控制台，連接 AI 工作流程。',intro:'統一管理 API 接入、用量、帳單與內容生成，讓開發更簡單。',login:'登入',loginTitle:'登入使用者端',loginDesc:'管理 API 金鑰、使用統計、帳單與生成任務。',username:'使用者名稱 / 電子郵件',password:'密碼',forgot:'忘記密碼？',remember:'記住帳號密碼',agree:'我已閱讀並同意',agreement:'使用者協議',agreeError:'請先閱讀並同意使用者協議。',noAccount:'還沒有帳號？',register:'立即註冊',busy:'處理中…',show:'顯示密碼',hide:'隱藏密碼',recover:'找回密碼',recoverDesc:'透過帳號綁定的電子郵件驗證身分並設定新密碼。',email:'電子郵件',code:'驗證碼',send:'傳送驗證碼',resend:'重新傳送',newPassword:'新密碼',confirm:'確認新密碼',reset:'重設密碼',back:'返回登入',sent:'若此電子郵件已綁定帳號，驗證碼將寄送至信箱，5 分鐘內有效。請檢查收件匣及垃圾郵件。',done:'密碼已重設，請使用新密碼登入。',mismatch:'兩次輸入的密碼不一致。',length:'密碼長度須為 8–128 個字元。',required:'登入後使用此功能',browse:'你可以繼續瀏覽模型、文件與教學。',models:'瀏覽模型列表',failed:'請求失敗，請稍後再試。',invalid:'帳號或密碼錯誤。',invalidCode:'驗證碼無效或已過期，請重新取得。',admin:'管理控制台',operations:'平台維運工作台',adminTitle:'安全、高效地管理平台。',adminDesc:'統一管理平台營運、權限、帳單與系統設定。'}
+const zh: Copy = { platform:'开发者平台',access:'统一 AI 接入',headline:'一个控制台，连接 AI 工作流。',intro:'统一管理 API 接入、用量、账单和内容生成，让开发更简单。',login:'登录',loginTitle:'登录用户端',loginDesc:'管理 API 密钥、调用统计、账单余额和生成任务。',username:'用户名 / 邮箱',password:'密码',forgot:'忘记密码？',remember:'记住账号',agree:'我已阅读并同意',agreement:'用户协议',agreeError:'请先阅读并同意用户协议。',noAccount:'还没有账号？',register:'立即注册',busy:'处理中…',show:'显示密码',hide:'隐藏密码',recover:'找回密码',recoverDesc:'通过账号绑定邮箱验证身份并设置新密码。',email:'邮箱',code:'验证码',send:'发送验证码',resend:'重新发送',newPassword:'新密码',confirm:'确认新密码',reset:'重置密码',back:'返回登录',sent:'如果邮箱已绑定账号，验证码将发送至该邮箱，5 分钟内有效。请检查收件箱及垃圾邮件。',done:'密码已重置，请使用新密码登录。',mismatch:'两次输入的密码不一致。',length:'密码长度须为 8–128 个字符。',required:'登录后使用此功能',browse:'你可以继续浏览模型列表、接口文档和教程。',models:'浏览模型列表',failed:'请求失败，请稍后重试。',invalid:'用户名或密码错误。',invalidCode:'验证码无效或已过期，请重新获取。',admin:'管理控制台',operations:'平台运维工作台',adminTitle:'安全、高效地管理平台。',adminDesc:'统一管理平台运营、权限、账单和系统设置。'}
+const tw: Copy = {...zh,platform:'開發者平台',access:'統一 AI 接入',headline:'一個控制台，連接 AI 工作流程。',intro:'統一管理 API 接入、用量、帳單與內容生成，讓開發更簡單。',login:'登入',loginTitle:'登入使用者端',loginDesc:'管理 API 金鑰、使用統計、帳單與生成任務。',username:'使用者名稱 / 電子郵件',password:'密碼',forgot:'忘記密碼？',remember:'記住帳號',agree:'我已閱讀並同意',agreement:'使用者協議',agreeError:'請先閱讀並同意使用者協議。',noAccount:'還沒有帳號？',register:'立即註冊',busy:'處理中…',show:'顯示密碼',hide:'隱藏密碼',recover:'找回密碼',recoverDesc:'透過帳號綁定的電子郵件驗證身分並設定新密碼。',email:'電子郵件',code:'驗證碼',send:'傳送驗證碼',resend:'重新傳送',newPassword:'新密碼',confirm:'確認新密碼',reset:'重設密碼',back:'返回登入',sent:'若此電子郵件已綁定帳號，驗證碼將寄送至信箱，5 分鐘內有效。請檢查收件匣及垃圾郵件。',done:'密碼已重設，請使用新密碼登入。',mismatch:'兩次輸入的密碼不一致。',length:'密碼長度須為 8–128 個字元。',required:'登入後使用此功能',browse:'你可以繼續瀏覽模型、文件與教學。',models:'瀏覽模型列表',failed:'請求失敗，請稍後再試。',invalid:'帳號或密碼錯誤。',invalidCode:'驗證碼無效或已過期，請重新取得。',admin:'管理控制台',operations:'平台維運工作台',adminTitle:'安全、高效地管理平台。',adminDesc:'統一管理平台營運、權限、帳單與系統設定。'}
 const translations: Record<string, Copy> = { 'en-US': en, 'zh-CN': zh, 'zh-TW': tw, ...{
   "es-ES": {
     "platform": "Plataforma para desarrolladores",
@@ -19,7 +19,7 @@ const translations: Record<string, Copy> = { 'en-US': en, 'zh-CN': zh, 'zh-TW': 
     "username": "Usuario / correo electrónico",
     "password": "Contraseña",
     "forgot": "¿Olvidaste tu contraseña?",
-    "remember": "Recordar cuenta y contraseña",
+    "remember": "Recordar cuenta",
     "agree": "He leído y acepto el ",
     "agreement": "Acuerdo de usuario",
     "agreeError": "Lee y acepta el acuerdo de usuario.",
@@ -64,7 +64,7 @@ const translations: Record<string, Copy> = { 'en-US': en, 'zh-CN': zh, 'zh-TW': 
     "username": "Identifiant / adresse e-mail",
     "password": "Mot de passe",
     "forgot": "Mot de passe oublié ?",
-    "remember": "Mémoriser le compte et le mot de passe",
+    "remember": "Mémoriser le compte",
     "agree": "J’ai lu et j’accepte les ",
     "agreement": "Conditions d’utilisation",
     "agreeError": "Veuillez lire et accepter les conditions d’utilisation.",
@@ -109,7 +109,7 @@ const translations: Record<string, Copy> = { 'en-US': en, 'zh-CN': zh, 'zh-TW': 
     "username": "Benutzername / E-Mail",
     "password": "Passwort",
     "forgot": "Passwort vergessen?",
-    "remember": "Konto und Passwort merken",
+    "remember": "Konto merken",
     "agree": "Ich habe die folgenden Bedingungen gelesen und akzeptiere sie: ",
     "agreement": "Nutzungsvereinbarung",
     "agreeError": "Bitte lies und akzeptiere die Nutzungsvereinbarung.",
@@ -154,7 +154,7 @@ const translations: Record<string, Copy> = { 'en-US': en, 'zh-CN': zh, 'zh-TW': 
     "username": "ユーザー名 / メールアドレス",
     "password": "パスワード",
     "forgot": "パスワードをお忘れですか？",
-    "remember": "アカウントとパスワードを保存",
+    "remember": "アカウントを保存",
     "agree": "次の規約を読み、同意します：",
     "agreement": "利用規約",
     "agreeError": "利用規約を読み、同意してください。",
@@ -199,7 +199,7 @@ const translations: Record<string, Copy> = { 'en-US': en, 'zh-CN': zh, 'zh-TW': 
     "username": "사용자 이름 / 이메일",
     "password": "비밀번호",
     "forgot": "비밀번호를 잊으셨나요?",
-    "remember": "계정 및 비밀번호 기억",
+    "remember": "계정 기억",
     "agree": "다음 약관을 읽고 동의합니다: ",
     "agreement": "이용약관",
     "agreeError": "이용약관을 읽고 동의해 주세요.",
@@ -244,7 +244,7 @@ const translations: Record<string, Copy> = { 'en-US': en, 'zh-CN': zh, 'zh-TW': 
     "username": "Nome de utilizador / e-mail",
     "password": "Palavra-passe",
     "forgot": "Esqueceu-se da palavra-passe?",
-    "remember": "Guardar conta e palavra-passe",
+    "remember": "Guardar conta",
     "agree": "Li e aceito o ",
     "agreement": "Acordo de utilização",
     "agreeError": "Leia e aceite o acordo de utilização.",
@@ -289,7 +289,7 @@ const translations: Record<string, Copy> = { 'en-US': en, 'zh-CN': zh, 'zh-TW': 
     "username": "Имя пользователя / эл. почта",
     "password": "Пароль",
     "forgot": "Забыли пароль?",
-    "remember": "Запомнить аккаунт и пароль",
+    "remember": "Запомнить аккаунт",
     "agree": "Я прочитал и принимаю ",
     "agreement": "Пользовательское соглашение",
     "agreeError": "Прочитайте и примите пользовательское соглашение.",

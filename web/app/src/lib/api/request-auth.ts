@@ -1,5 +1,17 @@
 import type { ApiKeyRecord } from '@/lib/api/user'
 import { getRoleToken } from '@/lib/auth/storage'
+import { freshUserToken } from '@/lib/auth/session'
+
+// A generator can keep polling long after its initial JWT has rotated.
+export async function freshInvokeHeaders(headers: HeadersInit) {
+  const current = new Headers(headers)
+  if (current.has('X-API-Key-Id')) {
+    const token = await freshUserToken()
+    if (!token) throw new Error('请重新登录')
+    current.set('Authorization', 'Bearer ' + token)
+  }
+  return current
+}
 
 function selectedRawKey(apiKeys: ApiKeyRecord[], selectedKeyId?: number) {
   const key = apiKeys.find((item) => item.id === selectedKeyId)

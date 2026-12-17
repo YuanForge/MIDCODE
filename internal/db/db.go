@@ -111,6 +111,9 @@ func Init(cfg *config.DBConfig, migrate bool) error {
 		return err
 	}
 
+	if err := EnsureWebSessions(); err != nil {
+		return err
+	}
 	if err := seedAdmin(); err != nil {
 		return err
 	}

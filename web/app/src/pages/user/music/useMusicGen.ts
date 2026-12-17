@@ -1,3 +1,4 @@
+import { freshInvokeHeaders } from '@/lib/api/request-auth'
 import { useState } from 'react'
 
 import { useAsync } from '@/hooks/use-async'
@@ -78,7 +79,7 @@ export function useMusicGen() {
       const endpoint = channel?.id ? `/v1/music?channel_id=${channel.id}` : '/v1/music'
       const response = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...headers },
+        headers: await freshInvokeHeaders({ 'Content-Type': 'application/json', ...headers }),
         body: JSON.stringify(body),
       })
       const data = (await response.json()) as MusicResponse

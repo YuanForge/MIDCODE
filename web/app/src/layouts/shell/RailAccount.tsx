@@ -149,7 +149,7 @@ export function RailAccount({
               <DropdownMenuItem
                 onClick={() => {
                   setSiteModePreference('user')
-                  navigate('/dashboard')
+                  window.location.assign('/dashboard')
                 }}
               >
                 <UserRoundIcon data-icon='inline-start' />

@@ -4,6 +4,7 @@ import { uploadAuthedImage, uploadAuthedVideo, type UploadImageCategory, type Up
 const http = createHttpClient('user')
 
 export type UserProfileResponse = {
+  role?: string
   avatar?: string
   id?: number
   username?: string

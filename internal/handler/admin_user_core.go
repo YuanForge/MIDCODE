@@ -30,7 +30,7 @@ func ResetUserPassword(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "密码加密失败"})
 		return
 	}
-	affected, err := db.Engine.ID(targetID).Cols("password_hash").Update(&model.User{PasswordHash: string(hash)})
+	affected, err := db.Engine.ID(targetID).Incr("session_version").Cols("password_hash").Update(&model.User{PasswordHash: string(hash)})
 	if err != nil || affected == 0 {
 		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
 		return

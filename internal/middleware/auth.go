@@ -122,9 +122,22 @@ func Auth(cfg *config.ServerConfig) gin.HandlerFunc {
 			// 检查账户冻结状态（与 API Key 路径对称）
 			{
 				user := &model.User{}
-				found, lookupErr := db.Engine.ID(userID).Cols("role", "group", "is_active").Get(user)
-				if lookupErr != nil || !found {
-					c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "账户不存在或暂时无法验证"})
+				version, _ := claims["sv"].(float64) // pre-migration JWTs are version zero
+				query := db.Engine.ID(userID).Cols("role", "group", "is_active", "session_version")
+				sid, _ := claims["sid"].(string)
+				if sid != "" {
+					c.Set("browser_session", sid)
+					query = query.And(`role = 'user' AND EXISTS (
+						SELECT 1 FROM web_sessions s WHERE s.user_id=users.id AND s.sid=?
+						AND s.version=users.session_version AND s.accepted AND s.expires_at>now())`, sid)
+				}
+				found, lookupErr := query.Get(user)
+				if lookupErr != nil {
+					c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "账户暂时无法验证，请稍后重试"})
+					return
+				}
+				if !found || float64(user.SessionVersion) != version {
+					c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"code": "SESSION_REVOKED", "error": "登录已失效，请重新登录"})
 					return
 				}
 				if found {

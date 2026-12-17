@@ -10,7 +10,15 @@ const TOKEN_KEYS: Record<Role, string> = {
 const MODE_KEY = 'fanapi_ui_mode'
 const DARK_KEY = 'dark_mode'
 
+let access = ''
+
+export function setUserAccess(token: string) {
+  window.localStorage.removeItem(TOKEN_KEYS.user)
+  access = token
+}
+
 export function getRoleToken(role: Role) {
+  if (role === 'user' && access) return access
   return window.localStorage.getItem(TOKEN_KEYS[role]) ?? ''
 }
 
@@ -19,6 +27,7 @@ export function setRoleToken(role: Role, value: string) {
 }
 
 export function clearRoleToken(role: Role) {
+  if (role === 'user') access = ''
   window.localStorage.removeItem(TOKEN_KEYS[role])
 }
 

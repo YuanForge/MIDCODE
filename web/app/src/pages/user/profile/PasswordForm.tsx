@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { getApiErrorMessage } from '@/lib/api/http'
 import { userApi } from '@/lib/api/user'
+import { logoutUser } from '@/lib/auth/session'
 
 const EMPTY = { new_password: '', confirm: '' }
 
@@ -35,8 +36,10 @@ export function PasswordForm() {
     setSaving(true)
     try {
       await userApi.changePassword({ new_password: form.new_password })
-      toast.success('密码修改成功')
+      toast.success('密码修改成功，请重新登录')
       setForm(EMPTY)
+      await logoutUser().catch(() => {})
+      window.location.replace('/login')
     } catch (err) {
       fail(getApiErrorMessage(err))
     } finally {

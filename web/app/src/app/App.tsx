@@ -5,6 +5,7 @@ import { Toaster } from 'sonner'
 
 import { router } from '@/app/router'
 import { SiteLoadingScreen } from '@/components/shared/SiteLoadingScreen'
+import { SessionGate } from '@/components/shared/SessionGate'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { SiteSettingsProvider, useSiteSettings } from '@/hooks/use-site-settings'
 import { finishCaptcha, getCaptchaRequest, subscribeCaptcha } from '@/lib/auth/captcha'
@@ -38,7 +39,7 @@ export function App() {
     <SiteSettingsProvider>
       <TooltipProvider delayDuration={250}>
         <SiteSettingsGate>
-          <RouterProvider router={router} />
+          <SessionGate><RouterProvider router={router} /></SessionGate>
         </SiteSettingsGate>
         <CaptchaHost />
         <Toaster position="top-right" richColors closeButton />

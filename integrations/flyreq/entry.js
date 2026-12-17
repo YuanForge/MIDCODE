@@ -22,7 +22,22 @@
   let code = new URLSearchParams(location.hash.slice(1)).get('midcode_code');
   history.replaceState(null, '', location.pathname);
   if (!code) {
-    const token = localStorage.getItem('token');
+    let token = localStorage.getItem('token');
+    const sid = localStorage.getItem('fanapi:browser-session');
+    if (sid && /^[a-f0-9]{64}$/.test(sid)) {
+      const refresh = () => request('/api/auth/refresh', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Midcode-Session': '1' },
+        body: JSON.stringify({ session_id: sid })
+      });
+      const response = globalThis.navigator?.locks
+        ? await navigator.locks.request('midcode-session', refresh) : await refresh();
+      if (response.status === 428 || response.status === 401) {
+        location.replace('/login');
+        return;
+      }
+      if (!response.ok) throw Error('暂时无法恢复登录，请重试 / Please retry');
+      token = (await response.json()).token;
+    }
     if (!token) throw Error('请先登录 MIDCODE / Please sign in to MIDCODE');
 
     // Always refresh trusted model bindings when entering the workspace.

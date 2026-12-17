@@ -29,6 +29,7 @@ import { SectionNav } from '@/layouts/shell/SectionNav'
 import { TopBar } from '@/layouts/shell/TopBar'
 import { TopNav } from '@/layouts/shell/TopNav'
 import { clearRoleToken, getRoleToken } from '@/lib/auth/storage'
+import { logoutUser } from '@/lib/auth/session'
 import { sanitizeHtml } from '@/lib/sanitize-html'
 import { useCommandShortcut } from '@/lib/use-command-shortcut'
 import { useRowKeys } from '@/lib/use-row-keys'
@@ -152,8 +153,14 @@ export function ConsoleShell({ role, items = [], groups, identity, footer }: Con
     identity?.label ??
     (role === 'admin' ? '管理员' : role === 'vendor' ? 'Vendor' : role === 'reseller' ? 'Reseller' : t('layout.userFallback'))
 
-  function logout() {
-    clearRoleToken(role)
+  async function logout() {
+    if (role === 'user') {
+      try { await logoutUser() }
+      catch {
+        window.alert('未能退出登录，请检查网络后重试')
+        return
+      }
+    } else clearRoleToken(role)
     navigate(LOGIN[role])
   }
 

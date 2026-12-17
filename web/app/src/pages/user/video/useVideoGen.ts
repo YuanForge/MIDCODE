@@ -1,3 +1,4 @@
+import { freshInvokeHeaders } from '@/lib/api/request-auth'
 import { useState } from 'react'
 
 import { useAsync } from '@/hooks/use-async'
@@ -73,7 +74,7 @@ export function useVideoGen() {
 
       const response = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...headers },
+        headers: await freshInvokeHeaders({ 'Content-Type': 'application/json', ...headers }),
         body: JSON.stringify(body),
       })
       if (!response.ok) {

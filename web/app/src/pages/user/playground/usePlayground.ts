@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { buildUserInvokeHeaders, canInvokeWithSelectedKey } from '@/lib/api/request-auth'
+import { buildUserInvokeHeaders, canInvokeWithSelectedKey, freshInvokeHeaders } from '@/lib/api/request-auth'
 import { channelModel, imageProtocol } from '@/lib/playground-images'
 import {
   userApi,
@@ -159,10 +159,10 @@ export function usePlayground() {
     try {
       const response = await fetch('/v1/chat/completions', {
         method: 'POST',
-        headers: {
+        headers: await freshInvokeHeaders({
           'Content-Type': 'application/json',
           ...authHeaders,
-        },
+        }),
         body: JSON.stringify(body),
         signal: controller.signal,
       })

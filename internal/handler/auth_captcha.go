@@ -73,20 +73,27 @@ func (h *AuthHandler) requireCaptcha(c *gin.Context, purpose, subject, token str
 	}
 	return true
 }
-func (h *AuthHandler) loginIsFamiliar(c *gin.Context, identity string) (bool, error) {
+func (h *AuthHandler) loginIsFamiliar(c *gin.Context, identity string, browser bool) (bool, error) {
+	stepUp, err := h.captcha.LoginRisk(c.Request.Context(), h.captchaIP(c), identity)
+	if err != nil || stepUp {
+		return false, err
+	}
 	var u model.User
-	found, e := db.Engine.Where("username = ?", identity).Cols("id", "password_hash").Get(&u)
+	found, e := db.Engine.Where("username = ?", identity).Cols("id", "password_hash", "role", "session_version").Get(&u)
 	if e != nil {
 		return false, e
 	}
 	if !found {
-		found, e = db.Engine.Where("email = ?", identity).Cols("id", "password_hash").Get(&u)
+		found, e = db.Engine.Where("email = ?", identity).Cols("id", "password_hash", "role", "session_version").Get(&u)
 		if e != nil {
 			return false, e
 		}
 	}
 	if !found {
 		return false, nil
+	}
+	if browser && u.Role == "user" {
+		return h.trustedBrowser(c, u.ID, u.SessionVersion), nil
 	}
 	return h.captcha.Familiar(c.Request.Context(), h.captchaIP(c), strconv.FormatInt(u.ID, 10), u.PasswordHash)
 }

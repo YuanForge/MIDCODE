@@ -10,6 +10,7 @@ import { copyToClipboard } from '@/lib/clipboard'
 import { EmailBinding } from '@/pages/user/profile/EmailBinding'
 import { InviteBinding } from '@/pages/user/profile/InviteBinding'
 import { PasswordForm } from '@/pages/user/profile/PasswordForm'
+import { SessionRow } from './profile/SessionRow'
 import { ProfileAvatar, ProfileName } from './profile/ProfileEditor'
 
 import { PageSection } from '@/components/shared/PageSection'
@@ -114,6 +115,7 @@ export function UserProfilePage() {
       <div className='glass divide-y divide-glass-border overflow-hidden'>
         <InviteBinding />
         <PasswordForm />
+        {profile?.role === 'user' && <SessionRow />}
         <EmailBinding profile={profile} loading={loading} onBound={reload} />
       </div>
     </>
