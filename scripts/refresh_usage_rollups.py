@@ -5,6 +5,7 @@ transaction per user/day, with a session lock across workers. Never removes
 raw logs or ledger records. --seed enqueues existing days before normal work.
 """
 import argparse
+import os
 import pathlib
 import re
 import time
@@ -19,7 +20,8 @@ parser.add_argument("--seed", action="store_true")
 parser.add_argument("--limit", type=int, default=200)
 args = parser.parse_args()
 config = yaml.safe_load(pathlib.Path(args.config).read_text())["db"]
-db = psycopg2.connect(host=config["host"], port=config["port"], user=config["user"],
+db = psycopg2.connect(host=os.getenv("USAGE_DB_HOST", config["host"]),
+                      port=int(os.getenv("USAGE_DB_PORT", config["port"])), user=config["user"],
                       password=config["password"], dbname=config.get("dbname") or config["db_name"],
                       application_name="usage-rollup", connect_timeout=8)
 q = db.cursor()
@@ -28,6 +30,8 @@ if not q.fetchone()[0]:
     raise SystemExit(0)
 q.execute("SET statement_timeout='120s'")
 q.execute("SET TIME ZONE 'Asia/Shanghai'")
+q.execute("SET jit=off")
+q.execute("SET work_mem='32MB'")
 if args.seed:
     q.execute("""INSERT INTO usage_rollup_state(user_id,day)
                  SELECT DISTINCT user_id,created_at::date FROM llm_logs
@@ -69,17 +73,20 @@ def consume_changes():
         UNION ALL SELECT l.user_id,l.created_at FROM
         (SELECT DISTINCT user_id,corr FROM changed WHERE corr<>'') c
         JOIN llm_logs l ON l.user_id=c.user_id AND l.corr_id=c.corr AND l.corr_id<>''
-        UNION ALL SELECT l.user_id,l.created_at FROM
+        UNION ALL SELECT l.user_id,min(l.created_at) FROM
         (SELECT DISTINCT channel FROM changed WHERE channel IS NOT NULL) c
         JOIN llm_logs l ON l.channel_id=c.channel
+        GROUP BY l.user_id,l.created_at::date
+    ), days AS MATERIALIZED (
+        SELECT user_id,at_time::date AS day,min(at_time) AS earliest
+        FROM affected WHERE user_id IS NOT NULL AND at_time IS NOT NULL GROUP BY 1,2
     )
     INSERT INTO usage_rollup_state(user_id,day)
-    SELECT user_id,at_time::date FROM affected WHERE user_id IS NOT NULL
-    GROUP BY user_id,at_time::date
+    SELECT user_id,day FROM days
     ON CONFLICT(user_id,day) DO UPDATE SET dirty=true
-    WHERE usage_rollup_state.covered_until IS NOT NULL AND EXISTS
-    (SELECT 1 FROM affected a WHERE a.user_id=excluded.user_id
-     AND a.at_time>=excluded.day AND a.at_time<usage_rollup_state.covered_until)
+    WHERE NOT usage_rollup_state.dirty AND EXISTS
+    (SELECT 1 FROM days d WHERE d.user_id=excluded.user_id AND d.day=excluded.day
+     AND d.earliest<usage_rollup_state.covered_until)
     """)
     db.commit()
 
@@ -108,17 +115,20 @@ def rebuild(uid, start, end):
     q.execute("""UPDATE usage_rollup_state SET keys_ready=true,dirty=false,covered_until=%s,unsafe=%s
                  WHERE user_id=%s AND day=%s""",(end,unsafe,uid,start))
 
+completed = 0
 for i in range(args.limit):
     if i % 10 == 0:
         consume_changes()
     q.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
     q.execute("""SELECT user_id,day,least(day+interval '1 day',date_trunc('hour',localtimestamp))
                  FROM usage_rollup_state WHERE day < date_trunc('hour',localtimestamp)
-                 AND (NOT keys_ready OR dirty OR covered_until < least(day+interval '1 day',date_trunc('hour',localtimestamp)))
+                 AND (NOT keys_ready OR dirty OR covered_until IS NULL OR covered_until < least(day+interval '1 day',date_trunc('hour',localtimestamp)))
                  ORDER BY day DESC,user_id LIMIT 1""")
     row = q.fetchone()
     if not row:
         break
     rebuild(*row)
     db.commit()
+    completed += 1
     time.sleep(.02)
+print("usage rollups published:", completed, flush=True)

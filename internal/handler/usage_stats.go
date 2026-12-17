@@ -3,13 +3,13 @@ package handler
 import (
 	"context"
 	"database/sql"
-	"fanapi/internal/db"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"fanapi/internal/db"
 	"github.com/gin-gonic/gin"
 )
 
@@ -189,14 +189,33 @@ func GetUserUsageStats(c *gin.Context) {
 		}
 		query = keyUsageReportSQL
 	}
-	args := []any{c.MustGet("user_id").(int64), wall(scanStart), wall(end), wall(start), bucket}
+	userID := c.MustGet("user_id").(int64)
+	args := []any{userID, wall(scanStart), wall(end), wall(start), bucket}
 	if keyID > 0 {
 		args = append(args, keyID)
 	}
-	rows, err := db.Engine.DB().QueryContext(ctx, query, args...)
+	// Cache the exact SQL inputs. Model selection happens after loading all
+	// buckets and can reuse the same data, including the model dropdown.
+	records, hit, err := cachedUsageRecords(ctx, args, func(ctx context.Context) ([]usageRecord, error) {
+		return queryUsageRecords(ctx, query, args)
+	})
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "统计暂时不可用，请稍后重试"})
 		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	if hit {
+		c.Header("X-Usage-Cache", "HIT")
+	} else {
+		c.Header("X-Usage-Cache", "MISS")
+	}
+	c.JSON(http.StatusOK, buildUsageResponse(records, start, end, bucket, strings.TrimSpace(c.Query("model"))))
+}
+
+func queryUsageRecords(ctx context.Context, query string, args []any) ([]usageRecord, error) {
+	rows, err := db.Engine.DB().QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 	records := []usageRecord{}
@@ -204,16 +223,11 @@ func GetUserUsageStats(c *gin.Context) {
 		var row usageRecord
 		var name sql.NullString
 		if err = rows.Scan(&row.Period, &row.At, &name, &row.Requests, &row.Success, &row.Failed, &row.Credits, &row.NonCachedInput, &row.CacheRead, &row.CacheCreation, &row.Output); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "统计数据读取失败"})
-			return
+			return nil, err
 		}
 		row.Model = name.String
 		row.Total = row.NonCachedInput + row.CacheRead + row.CacheCreation + row.Output
 		records = append(records, row)
 	}
-	if rows.Err() != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "统计数据读取失败"})
-		return
-	}
-	c.JSON(http.StatusOK, buildUsageResponse(records, start, end, bucket, strings.TrimSpace(c.Query("model"))))
+	return records, rows.Err()
 }

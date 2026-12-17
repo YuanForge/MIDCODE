@@ -1,0 +1,10 @@
+[Unit]
+Description=Keep MIDCODE usage reports up to date
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=30s
+AccuracySec=2s
+
+[Install]
+WantedBy=timers.target
