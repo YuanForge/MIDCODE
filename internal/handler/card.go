@@ -151,12 +151,15 @@ func listCards(c *gin.Context, code string) {
 	if code != "" {
 		sess.Where("strpos(upper(code), ?) > 0", code)
 	}
+	// Both card timestamps are stored without time zone. Bind wall times in
+	// the same location XORM uses when writing the rows.
+	loc := db.Engine.GetTZDatabase()
 	if !start.IsZero() {
-		sess.Where(column+" >= ?", start)
+		sess.Where(column+" >= ?", start.In(loc))
 	}
 	if !end.IsZero() {
 		// The date/time picker displays whole seconds, including the final second.
-		sess.Where(column+" < ?", end.Truncate(time.Second).Add(time.Second))
+		sess.Where(column+" < ?", end.Truncate(time.Second).Add(time.Second).In(loc))
 	}
 	if status != "" {
 		sess.Where("status = ?", status)

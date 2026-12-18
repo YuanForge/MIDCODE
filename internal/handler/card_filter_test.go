@@ -37,7 +37,9 @@ func TestCardSearchFilters(t *testing.T) {
 	old := db.Engine
 	db.Engine = engine
 	defer func() { db.Engine = old; engine.Close() }()
-	start := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	loc := time.FixedZone("UTC+8", 8*60*60)
+	engine.SetTZDatabase(loc)
+	start := time.Date(2026, 10, 1, 8, 0, 0, 0, loc)
 	for _, field := range []string{"created_at", "used_at"} {
 		where := "strpos.*upper.*code.*" + field + " >=.*" + field + " <.*status ="
 		mock.ExpectQuery("SELECT .*"+where+".*LIMIT 50 OFFSET 50").
