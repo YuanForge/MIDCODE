@@ -21,9 +21,17 @@ func ClaudeCountTokens(c *gin.Context) {
 	fail := func(status int, kind, message string) {
 		c.JSON(status, gin.H{"type": "error", "error": gin.H{"type": kind, "message": message}})
 	}
+	if c.Request.ContentLength > maxLLMRequestBodyBytes {
+		fail(http.StatusRequestEntityTooLarge, "invalid_request_error", llmRequestTooLargeMessage)
+		return
+	}
 	var data map[string]interface{}
-	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 32<<20))
+	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, maxLLMRequestBodyBytes))
 	if err := dec.Decode(&data); err != nil {
+		if isMaxBytesError(err) {
+			fail(http.StatusRequestEntityTooLarge, "invalid_request_error", llmRequestTooLargeMessage)
+			return
+		}
 		fail(400, "invalid_request_error", "Invalid JSON request")
 		return
 	}
