@@ -1,17 +1,17 @@
 # Include inside the MIDCODE site route block after the global 256 MiB guard.
-# Caps LLM text/conversation endpoints at 10 MiB while keeping 256 MiB for
+# Caps LLM text/conversation endpoints at 20 MiB while keeping 256 MiB for
 # media uploads (/v1/images/edits, /v1/video, /v1/audio, /api/* uploads).
 @oversized_llm_cl {
 	method POST
 	path /v1/responses /v1/responses/compact /v1/chat/completions /v1/messages /v1/messages/count_tokens /v1/gemini /v1beta/models/* /api/v1/responses /api/v1/responses/compact /api/v1/chat/completions /api/v1/messages /api/v1/messages/count_tokens /api/v1/gemini /api/v1beta/models/*
-	expression `{http.request.header.Content-Length} != "" && int({http.request.header.Content-Length}) > 10485760`
+	expression `{http.request.header.Content-Length} != "" && int({http.request.header.Content-Length}) > 20971520`
 }
 header @oversized_llm_cl Content-Type application/json
-respond @oversized_llm_cl `{"error":"请求体超过 10MB 限制，请减少上下文或压缩图片后重试"}` 413
+respond @oversized_llm_cl `{"error":"请求体超过 20MB 限制，请减少上下文或压缩图片后重试"}` 413
 @llm_body_limit {
 	method POST
 	path /v1/responses /v1/responses/compact /v1/chat/completions /v1/messages /v1/messages/count_tokens /v1/gemini /v1beta/models/* /api/v1/responses /api/v1/responses/compact /api/v1/chat/completions /api/v1/messages /api/v1/messages/count_tokens /api/v1/gemini /api/v1beta/models/*
 }
 request_body @llm_body_limit {
-	max_size 10485760
+	max_size 20971520
 }

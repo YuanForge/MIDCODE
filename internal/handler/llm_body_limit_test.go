@@ -24,7 +24,7 @@ func newTestLLMContext(method, target string, body []byte, contentLength int64) 
 	return c, w
 }
 
-func TestLLMRequestBodyLimitRejectsOver10MiB(t *testing.T) {
+func TestLLMRequestBodyLimitRejectsOver20MiB(t *testing.T) {
 	prefix := []byte(`{"input":"`)
 	suffix := []byte(`"}`)
 	oversized := append(append(prefix, bytes.Repeat([]byte("a"), int(maxLLMRequestBodyBytes)+1)...), suffix...)
@@ -61,15 +61,15 @@ func TestLLMRequestBodyLimitRejectsOver10MiB(t *testing.T) {
 				if w.Code != http.StatusRequestEntityTooLarge {
 					t.Fatalf("expected 413, got %d body=%s", w.Code, w.Body.String())
 				}
-				if !strings.Contains(w.Body.String(), "10MB") {
-					t.Fatalf("expected 10MB message in body, got %s", w.Body.String())
+				if !strings.Contains(w.Body.String(), "20MB") {
+					t.Fatalf("expected 20MB message in body, got %s", w.Body.String())
 				}
 			})
 		}
 	}
 }
 
-func TestLLMRequestBodyLimitAllowsExact10MiB(t *testing.T) {
+func TestLLMRequestBodyLimitAllowsExact20MiB(t *testing.T) {
 	prefix := []byte(`{"input":"`)
 	suffix := []byte(`"}`)
 	pad := bytes.Repeat([]byte("x"), int(maxLLMRequestBodyBytes)-len(prefix)-len(suffix))
@@ -78,27 +78,27 @@ func TestLLMRequestBodyLimitAllowsExact10MiB(t *testing.T) {
 		t.Fatalf("bad exact payload len=%d", len(exact))
 	}
 
-	t.Run("responses_exact_10mib_not_413", func(t *testing.T) {
+	t.Run("responses_exact_20mib_not_413", func(t *testing.T) {
 		c, w := newTestLLMContext(http.MethodPost, "/v1/responses", exact, int64(len(exact)))
 		ResponsesProxy(c)
 		// Missing model returns 400 after passing body limit and JSON decode.
 		if w.Code != http.StatusBadRequest {
-			t.Fatalf("expected 400 after passing 10MiB limit, got %d body=%s", w.Code, w.Body.String())
+			t.Fatalf("expected 400 after passing 20MiB limit, got %d body=%s", w.Code, w.Body.String())
 		}
 	})
 
-	t.Run("gemini_native_exact_10mib_not_413_after_injection", func(t *testing.T) {
+	t.Run("gemini_native_exact_20mib_not_413_after_injection", func(t *testing.T) {
 		c, w := newTestLLMContext(http.MethodPost, "/v1beta/models/:generateContent", exact, int64(len(exact)))
 		c.Params = gin.Params{{Key: "path", Value: "/:generateContent"}}
 		GeminiNativeProxy(c)
-		// Empty model name returns 400 from llmProxy after GeminiNativeProxy passes 10MiB check.
+		// Empty model name returns 400 from llmProxy after GeminiNativeProxy passes 20MiB check.
 		if w.Code != http.StatusBadRequest {
-			t.Fatalf("expected 400 after passing 10MiB limit, got %d body=%s", w.Code, w.Body.String())
+			t.Fatalf("expected 400 after passing 20MiB limit, got %d body=%s", w.Code, w.Body.String())
 		}
 	})
 }
 
-func TestOpenAIImageRoutesExemptFromLLM10MiBLimit(t *testing.T) {
+func TestOpenAIImageRoutesExemptFromLLM20MiBLimit(t *testing.T) {
 	prefix := []byte(`{"prompt":"`)
 	suffix := []byte(`"}`)
 	pad := bytes.Repeat([]byte("z"), int(maxLLMRequestBodyBytes)+1024-len(prefix)-len(suffix))
@@ -108,7 +108,7 @@ func TestOpenAIImageRoutesExemptFromLLM10MiBLimit(t *testing.T) {
 	CreateOpenAIImageGenerations(c)
 	// Missing model returns 400, NOT 413.
 	if w.Code == http.StatusRequestEntityTooLarge {
-		t.Fatalf("image route should not be rejected by 10MiB LLM cap: body=%s", w.Body.String())
+		t.Fatalf("image route should not be rejected by 20MiB LLM cap: body=%s", w.Body.String())
 	}
 	var resp map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
