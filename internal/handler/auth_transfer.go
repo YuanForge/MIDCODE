@@ -17,6 +17,9 @@ func (h *AuthHandler) TransferCredits(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "请登录个人中心进行转赠"})
 		return
 	}
+	if !allowCreditAttempt(c, "transfer") {
+		return
+	}
 	var req struct {
 		RecipientID int64  `json:"recipient_id"`
 		Credits     int64  `json:"credits"`

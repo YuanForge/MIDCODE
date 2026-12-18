@@ -13,6 +13,7 @@ import { CARD_PAGE_SIZE, formatTime, statusLabel, statusTone, yuan } from '@/pag
 /** Every card as a ruled ledger. Clicking a code copies it; only an unused card can be voided or deleted. */
 export function CardsTable({
   rows,
+  filtered,
   loading,
   page,
   total,
@@ -21,6 +22,7 @@ export function CardsTable({
   onDelete,
 }: {
   rows: AdminCard[]
+  filtered: boolean
   loading: boolean
   page: number
   total: number
@@ -47,7 +49,10 @@ export function CardsTable({
         ) : (
           <TableBody>
             {rows.length === 0 ? (
-              <TableEmpty cols={7} Icon={CreditCardIcon} title='还没有卡密' description='使用右上角「生成卡密」创建后会显示在这里。' />
+              <TableEmpty cols={7} Icon={CreditCardIcon}
+                title={filtered ? '没有符合条件的卡密' : '还没有卡密'}
+                description={filtered ? '请调整筛选条件或重置后再查询。' : '使用右上角「生成卡密」创建后会显示在这里。'}
+              />
             ) : (
               rows.map((row, index) => (
                 <TableRow key={row.id ?? index}>

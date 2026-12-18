@@ -97,8 +97,34 @@ func GenerateCards(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"cards": cards, "count": len(cards), "batch_id": batchID})
 }
 
-// GET /admin/cards?status=unused&page=1&size=20
+// Keep sensitive search text out of URLs and access logs.
+func SearchCards(c *gin.Context) {
+	var req struct {
+		Code string `json:"code" binding:"max=128"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "卡密搜索条件无效"})
+		return
+	}
+	listCards(c, strings.ToUpper(strings.TrimSpace(req.Code)))
+}
+
 func ListCards(c *gin.Context) {
+	listCards(c, "")
+}
+
+func listCards(c *gin.Context, code string) {
+	column := c.DefaultQuery("time_field", "created_at")
+	if column != "created_at" && column != "used_at" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "时间类型无效"})
+		return
+	}
+	start, startErr := parseDateTime(c.Query("start_at"), false)
+	end, endErr := parseDateTime(c.Query("end_at"), true)
+	if startErr != nil || endErr != nil || (!end.IsZero() && start.After(end)) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "时间范围无效，请检查开始和结束时间"})
+		return
+	}
 	status := c.Query("status") // "", "unused", "used"
 	usedBy := strings.TrimSpace(c.Query("used_by"))
 	var userID int64
@@ -122,6 +148,16 @@ func ListCards(c *gin.Context) {
 
 	sess := db.Engine.NewSession().OrderBy("id DESC")
 	defer sess.Close()
+	if code != "" {
+		sess.Where("strpos(upper(code), ?) > 0", code)
+	}
+	if !start.IsZero() {
+		sess.Where(column+" >= ?", start)
+	}
+	if !end.IsZero() {
+		// The date/time picker displays whole seconds, including the final second.
+		sess.Where(column+" < ?", end.Truncate(time.Second).Add(time.Second))
+	}
 	if status != "" {
 		sess.Where("status = ?", status)
 	}
@@ -198,6 +234,9 @@ func DeleteCard(c *gin.Context) {
 // POST /user/cards/redeem
 // Body: { "code": "FANAPI-XXXXXXXXXXXXXXXX" }
 func RedeemCard(c *gin.Context) {
+	if !allowCreditAttempt(c, "redeem") {
+		return
+	}
 	var req struct {
 		Code string `json:"code" binding:"required"`
 	}

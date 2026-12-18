@@ -51,7 +51,7 @@ func adminRoutePermission(method, path string) string {
 	if strings.HasPrefix(p, "roles") || strings.HasPrefix(p, "admins") || p == "users/batch" || strings.HasSuffix(p, "/role") || (p == "users" && method == http.MethodPost) {
 		return "root"
 	}
-	read := method == http.MethodGet
+	read := method == http.MethodGet || (method == http.MethodPost && p == "cards/search")
 	rw := func(resource string) string {
 		if read {
 			return resource + ":read"

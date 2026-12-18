@@ -965,6 +965,8 @@ export const adminApi = {
     http.post<{ cards?: AdminCard[] }>('/admin/cards/generate', payload),
   listCards: (params: Record<string, unknown> = {}) =>
     http.get<{ cards?: AdminCard[]; total?: number }>('/admin/cards', { params }),
+  searchCards: ({ code, ...params }: Record<string, unknown>) =>
+    http.post<{ cards?: AdminCard[]; total?: number }>('/admin/cards/search', { code }, { params }),
   deleteCard: (id: number) =>
     http.delete<Record<string, unknown>>(`/admin/cards/${id}`),
   listWithdrawals: (params: Record<string, unknown> = {}) =>

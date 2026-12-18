@@ -10,7 +10,7 @@ import { useAsync } from '@/hooks/use-async'
 import { adminApi, type AdminCard, type AdminCardBatch, type AdminVendor } from '@/lib/api/admin'
 import { getApiErrorMessage } from '@/lib/api/http'
 import { BatchesTable } from '@/pages/admin/cards/BatchesTable'
-import { CardFilters } from '@/pages/admin/cards/CardFilters'
+import { CardFilters, type CardFilterValues } from '@/pages/admin/cards/CardFilters'
 import { CardsTable } from '@/pages/admin/cards/CardsTable'
 import { ExportUnused } from '@/pages/admin/cards/ExportUnused'
 import { GenerateCards } from '@/pages/admin/cards/GenerateCards'
@@ -18,13 +18,13 @@ import { UsesTable } from '@/pages/admin/cards/UsesTable'
 import { CARD_PAGE_SIZE } from '@/pages/admin/cards/cardFormat'
 
 type TabView = 'batches' | 'cards' | 'uses'
+const emptyFilters: CardFilterValues = { status: '', code: '', timeField: 'created_at', startAt: '', endAt: '' }
 
 /** Cards by batch, by card, and by redemption. Generating and exporting are flows of their own; voiding and deleting ask first. */
 export function AdminCardsPage() {
   const [tab, setTab] = useState<TabView>('batches')
-  const [statusFilter, setStatusFilter] = useState('')
-  const [cardPage, setCardPage] = useState(1)
-  const [queryParams, setQueryParams] = useState<Record<string, unknown>>({ page: 1, size: CARD_PAGE_SIZE })
+  const [filters, setFilters] = useState(emptyFilters)
+  const [query, setQuery] = useState({ ...emptyFilters, page: 1 })
 
   const { data: batchRows, loading: batchLoading, error: batchError, reload: reloadBatches } = useAsync(async () => {
     const res = await adminApi.listCardBatches()
@@ -32,9 +32,16 @@ export function AdminCardsPage() {
   }, [] as AdminCardBatch[], [])
 
   const { data: cardData, loading, error: loadError, reload } = useAsync(async () => {
-    const response = await adminApi.listCards(queryParams)
+    const response = await adminApi.searchCards({
+      page: query.page, size: CARD_PAGE_SIZE,
+      status: query.status || undefined,
+      code: query.code.trim(),
+      time_field: query.timeField,
+      start_at: query.startAt ? new Date(query.startAt).toISOString() : undefined,
+      end_at: query.endAt ? new Date(query.endAt).toISOString() : undefined,
+    })
     return { cards: response.cards ?? [], total: response.total ?? 0 }
-  }, { cards: [] as AdminCard[], total: 0 }, [queryParams])
+  }, { cards: [] as AdminCard[], total: 0 }, [query])
 
   const { data: usedRows, loading: usedLoading, error: usedError } = useAsync(async () => {
     const response = await adminApi.listCards({ status: 'used', page: 1, size: 500 })
@@ -95,24 +102,26 @@ export function AdminCardsPage() {
   }
 
   function search() {
-    setCardPage(1)
-    setQueryParams({ page: 1, size: CARD_PAGE_SIZE, ...(statusFilter ? { status: statusFilter } : {}) })
+    if (filters.startAt && filters.endAt && new Date(filters.startAt) > new Date(filters.endAt)) {
+      toast.error('开始时间不能晚于结束时间')
+      return
+    }
+    setQuery({ ...filters, page: 1 })
   }
 
   function reset() {
-    setStatusFilter('')
-    setCardPage(1)
-    setQueryParams({ page: 1, size: CARD_PAGE_SIZE })
+    setFilters(emptyFilters)
+    setQuery({ ...emptyFilters, page: 1 })
   }
 
   function changePage(next: number) {
-    setCardPage(next)
-    setQueryParams((prev) => ({ ...prev, page: next }))
+    setQuery((prev) => ({ ...prev, page: next }))
   }
 
   return (
     <>
       <PageHeader
+        className='max-sm:flex-col max-sm:items-start'
         title='卡密管理'
         description='批量生成、作废卡密，按批次或明细查看。'
         actions={
@@ -157,16 +166,17 @@ export function AdminCardsPage() {
         </TabsContent>
 
         <TabsContent value='cards' className='mt-4 flex flex-col gap-6'>
-          <CardFilters status={statusFilter} onStatus={setStatusFilter} onSearch={search} onReset={reset} />
-          <CardsTable
+          <CardFilters value={filters} onChange={setFilters} onSearch={search} onReset={reset} />
+          {!loadError && <CardsTable
             rows={cardData.cards}
             loading={loading}
-            page={cardPage}
+            page={query.page}
+            filtered={!!(query.status || query.code.trim() || query.startAt || query.endAt)}
             total={cardData.total}
             onPage={changePage}
             onVoid={setPendingVoidCardId}
             onDelete={setPendingDeleteCard}
-          />
+          />}
         </TabsContent>
 
         <TabsContent value='uses' className='mt-4'>

@@ -10,7 +10,9 @@ import (
 )
 
 func TestUserTransferPrecision(t *testing.T) {
+	mr := setupCreditLimiter(t)
 	for _, amount := range []int64{-10000, 0, 1, 9999, 10000, 10001, 11000, 120000, 1000000, 1000001} {
+		mr.FlushAll()
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
 		c.Set("auth_type", "jwt")

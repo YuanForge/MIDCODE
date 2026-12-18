@@ -23,6 +23,7 @@ func TestDepartmentRouteSeparation(t *testing.T) {
 		{"POST", "/admin/channels", "channels:write"},
 		{"GET", "/admin/channels", "channels:read"},
 		{"POST", "/admin/cards/generate", "cards:write"},
+		{"POST", "/admin/cards/search", "cards:read"},
 		{"GET", "/admin/transactions", "billing:read"},
 		{"POST", "/admin/withdrawals/:id/cs-approve", "withdraw:review"},
 		{"POST", "/admin/withdrawals/:id/approve", "withdraw:approve"},
