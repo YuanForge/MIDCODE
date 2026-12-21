@@ -238,4 +238,21 @@ CREATE TABLE billing_refund_jobs (user_id BIGINT, corr_id TEXT, status TEXT);`)
 	if _, err := engine.Where("corr_id = ?", "locked-ready").Get(&locked); err != nil || locked.Pending || locked.PaidCredits != 50 {
 		t.Fatalf("timed-out rebate not retried exactly once: %+v err=%v", locked, err)
 	}
+	// Unassigned requests still need an accurate paid target for refunds.
+	track(1, "no-parent", "charge", 119)
+	track(1, "unfinished", "hold", 119)
+	exec("INSERT INTO llm_logs VALUES (1,'no-parent','ok')")
+	process()
+	checkTarget := func(corr string, pending bool, target int64) {
+		t.Helper()
+		var r model.InviteRebate
+		if ok, err := engine.Where("corr_id = ?", corr).Get(&r); err != nil || !ok || r.Pending != pending || r.PaidCredits != target {
+			t.Fatalf("unexpected settlement: %+v %v", r, err)
+		}
+	}
+	checkTarget("no-parent", false, 5)
+	checkTarget("unfinished", true, 0)
+	track(1, "no-parent", "refund", 40)
+	process()
+	checkTarget("no-parent", false, 3)
 }

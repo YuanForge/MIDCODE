@@ -10,6 +10,7 @@ import (
 
 	"fanapi/internal/db"
 	"fanapi/internal/model"
+	"github.com/lib/pq"
 	"xorm.io/xorm"
 )
 
@@ -119,16 +120,34 @@ func ProcessInviteRebates(ctx context.Context, limit int) error {
 		limit = 100
 	}
 	var rows []struct {
-		ID    int64 `xorm:"id"`
-		Ready bool  `xorm:"ready"`
+		ID        int64 `xorm:"id"`
+		Ready     bool  `xorm:"ready"`
+		InviterID int64 `xorm:"inviter_id"`
 	}
 	// Keep unfinished IDs in the page so the cursor advances. Recheck under
 	// the row lock before paying, including any refund that arrived meanwhile.
 	if err := db.Engine.Context(ctx).SQL(inviteRebatePageSQL, inviteRebateWorker.afterID, limit).Find(&rows); err != nil {
 		return err
 	}
+	// Rows without an inviter cannot change a wallet. Close them together,
+	// preserving the same truncated target for subsequent refunds. Recheck
+	// the live row and all completion guards in the UPDATE under its row lock.
+	var unassigned []int64
 	for _, row := range rows {
-		if row.Ready {
+		if row.Ready && row.InviterID == 0 {
+			unassigned = append(unassigned, row.ID)
+		}
+	}
+	if len(unassigned) > 0 {
+		if _, err := db.Engine.DB().ExecContext(ctx, `UPDATE invite_rebates r SET
+ paid_credits=trunc(r.eligible_credits::float8*r.ratio::float8)::bigint,
+ pending=false, updated_at=CURRENT_TIMESTAMP
+ WHERE r.id=ANY($1::bigint[]) AND r.inviter_id=0 AND `+inviteRebateReadySQL, pq.Array(unassigned)); err != nil {
+			return err
+		}
+	}
+	for _, row := range rows {
+		if row.Ready && row.InviterID != 0 {
 			if err := settleInviteRebate(ctx, row.ID); err != nil {
 				return err
 			}
@@ -142,10 +161,10 @@ func ProcessInviteRebates(ctx context.Context, limit int) error {
 }
 
 const inviteRebatePageSQL = `WITH candidates AS MATERIALIZED (
- SELECT id,user_id,corr_id,pending,paid_credits,eligible_credits
+ SELECT id,user_id,corr_id,inviter_id,pending,paid_credits,eligible_credits
  FROM invite_rebates WHERE pending AND id > ? ORDER BY id LIMIT ?
 )
-SELECT r.id, (` + inviteRebateReadySQL + `) AS ready FROM candidates r ORDER BY r.id`
+SELECT r.id,r.inviter_id, (` + inviteRebateReadySQL + `) AS ready FROM candidates r ORDER BY r.id`
 
 func settleInviteRebate(ctx context.Context, id int64) error {
 	sess := db.Engine.NewSession()

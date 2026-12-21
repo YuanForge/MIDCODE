@@ -291,15 +291,13 @@ SELECT release_amount FROM updated_lease`, credits, userID)
 // quotaRemaining is the authoritative read for spendable hot quota. A missing or
 // stale Redis key is rebuilt from every active DB lease before use.
 func quotaRemaining(ctx context.Context, userID int64) (int64, error) {
-	val, err := cache.Client.Get(ctx, quotaKey(userID)).Int64()
-	if err == nil {
-		if !quotaCacheIsCurrent(ctx, userID) {
-			return SyncQuotaToRedis(ctx, userID)
-		}
-		return val, nil
-	}
-	if err != redis.Nil {
+	// Read the value and its version atomically in a single Redis round trip.
+	values, err := cache.Client.MGet(ctx, quotaKey(userID), quotaVersionKey(userID)).Result()
+	if err != nil {
 		return 0, err
+	}
+	if raw, ok := values[0].(string); ok && values[1] == quotaCacheVersion {
+		return strconv.ParseInt(raw, 10, 64)
 	}
 	return SyncQuotaToRedis(ctx, userID)
 }
@@ -702,6 +700,14 @@ func ReclaimExpiredQuotaLeasesForUser(ctx context.Context, userID int64) (int, i
 		return 0, 0, nil
 	}
 	cutoff := time.Now().Add(-quotaLeaseReclaimGrace)
+	// Avoid a BEGIN, advisory lock and COMMIT for the common empty case.
+	// The locked reclaim below repeats the predicate with the same cutoff.
+	var due bool
+	if err := db.Engine.DB().QueryRowContext(ctx, `SELECT EXISTS (
+ SELECT 1 FROM billing_quota_leases WHERE user_id=$1 AND status='active' AND expires_at<$2
+)`, userID, cutoff).Scan(&due); err != nil || !due {
+		return 0, 0, err
+	}
 	sess := db.Engine.NewSession()
 	defer sess.Close()
 	if err := sess.Begin(); err != nil {
