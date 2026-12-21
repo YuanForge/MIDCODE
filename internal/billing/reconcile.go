@@ -5,10 +5,11 @@ import (
 	"log"
 	"time"
 
+	"fanapi/internal/cache"
 	"fanapi/internal/db"
 )
 
-const billingReconcileInterval = 10 * time.Minute
+const billingReconcileInterval = time.Hour
 
 type BalanceReconciliationMismatch struct {
 	UserID           int64 `xorm:"user_id"`
@@ -73,26 +74,37 @@ LIMIT $1`, limit).Find(&rows)
 func StartBillingReconciler(ctx context.Context) {
 	go func() {
 		log.Println("[billing-reconcile] balance reconciliation monitor started")
-		timer := time.NewTimer(30 * time.Second)
-		defer timer.Stop()
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-timer.C:
+			case <-ticker.C:
 				runBalanceReconciliation(ctx)
-				timer.Reset(billingReconcileInterval)
 			}
 		}
 	}()
 }
 
 func runBalanceReconciliation(ctx context.Context) {
+	ok, err := cache.ClaimJobInterval(ctx, "balance-audit", billingReconcileInterval)
+	if err != nil {
+		log.Printf("[billing-reconcile] schedule unavailable: %v", err)
+		return
+	}
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	start := time.Now()
 	rows, total, err := AuditBalanceReconciliation(ctx, 20)
 	if err != nil {
 		log.Printf("[billing-reconcile] audit failed: %v", err)
 		return
 	}
+	log.Printf("[billing-reconcile] audit completed in %s mismatches=%d", time.Since(start), total)
 	if total == 0 {
 		return
 	}

@@ -118,15 +118,20 @@ func ProcessInviteRebates(ctx context.Context, limit int) error {
 	if limit <= 0 || limit > 100 {
 		limit = 100
 	}
-	var rows []model.InviteRebate
-	// Limit candidates BEFORE checking completion. Each readiness check below
-	// uses a single ledger ID and indexed request lookups, never a global join.
-	if err := db.Engine.Context(ctx).SQL("SELECT r.* FROM invite_rebates r WHERE r.pending = TRUE AND r.id > ? ORDER BY r.id LIMIT ?", inviteRebateWorker.afterID, limit).Find(&rows); err != nil {
+	var rows []struct {
+		ID    int64 `xorm:"id"`
+		Ready bool  `xorm:"ready"`
+	}
+	// Keep unfinished IDs in the page so the cursor advances. Recheck under
+	// the row lock before paying, including any refund that arrived meanwhile.
+	if err := db.Engine.Context(ctx).SQL(inviteRebatePageSQL, inviteRebateWorker.afterID, limit).Find(&rows); err != nil {
 		return err
 	}
 	for _, row := range rows {
-		if err := settleInviteRebate(ctx, row.ID); err != nil {
-			return err
+		if row.Ready {
+			if err := settleInviteRebate(ctx, row.ID); err != nil {
+				return err
+			}
 		}
 		inviteRebateWorker.afterID = row.ID
 	}
@@ -135,6 +140,12 @@ func ProcessInviteRebates(ctx context.Context, limit int) error {
 	}
 	return nil
 }
+
+const inviteRebatePageSQL = `WITH candidates AS MATERIALIZED (
+ SELECT id,user_id,corr_id,pending,paid_credits,eligible_credits
+ FROM invite_rebates WHERE pending AND id > ? ORDER BY id LIMIT ?
+)
+SELECT r.id, (` + inviteRebateReadySQL + `) AS ready FROM candidates r ORDER BY r.id`
 
 func settleInviteRebate(ctx context.Context, id int64) error {
 	sess := db.Engine.NewSession()

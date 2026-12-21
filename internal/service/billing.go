@@ -14,6 +14,7 @@ import (
 	"xorm.io/xorm"
 
 	"fanapi/internal/billing"
+	"fanapi/internal/cache"
 	"fanapi/internal/db"
 	"fanapi/internal/model"
 )
@@ -941,8 +942,16 @@ func processBillingPostBillingJobs(ctx context.Context) {
 	if n, err := ProcessBillingPostBillingJobs(ctx, 100); err != nil {
 		log.Printf("[billing-post] process post-billing jobs failed after %d jobs: %v", n, err)
 	}
-	if err := ProcessInviteRebates(ctx, 100); err != nil {
-		log.Printf("[invite-rebate] settlement failed: %v", err)
+	// Reserve a slot longer than the bounded three-second settlement pass.
+	ok, err := cache.ClaimJobInterval(ctx, "invite-rebates", 4*time.Second)
+	if err != nil {
+		log.Printf("[invite-rebate] schedule unavailable: %v", err)
+		return
+	}
+	if ok {
+		if err := ProcessInviteRebates(ctx, 100); err != nil {
+			log.Printf("[invite-rebate] settlement failed: %v", err)
+		}
 	}
 }
 

@@ -179,6 +179,24 @@ func generateInviteCode() string {
 	return hex.EncodeToString(b)
 }
 
+// Include holds for in-flight requests, as the original ledger sum did.
+// dashboard_credit_daily subtracts these and would change the invitation totals.
+const inviteeListSQL = `WITH invitees AS MATERIALIZED (
+ SELECT id,username,created_at FROM users WHERE inviter_id=$1 ORDER BY created_at DESC LIMIT 200
+), spent AS (
+ SELECT d.user_id,sum(d.credits)/1000000.0 AS total_spend
+ FROM (SELECT user_id,credits FROM dashboard_credit_base
+       UNION ALL SELECT user_id,credits FROM dashboard_credit_changes) d
+ JOIN invitees i ON i.id=d.user_id GROUP BY d.user_id
+), paid AS (
+ SELECT p.user_id,sum(p.amount) AS total_recharge FROM payment_orders p
+ JOIN invitees i ON i.id=p.user_id WHERE p.status='paid' GROUP BY p.user_id
+)
+SELECT i.id,i.username,coalesce(p.total_recharge,0) AS total_recharge,
+ coalesce(s.total_spend,0) AS total_spend,i.created_at
+FROM invitees i LEFT JOIN paid p ON p.user_id=i.id LEFT JOIN spent s ON s.user_id=i.id
+ORDER BY i.created_at DESC`
+
 // GetInviteeList 返回当前用户邀请的用户列表，包含用户名、累计充值额、累计消费额。
 // GET /user/invite/list
 func GetInviteeList(c *gin.Context) {
@@ -193,16 +211,7 @@ func GetInviteeList(c *gin.Context) {
 	}
 
 	var rows []inviteeRow
-	err := db.Engine.SQL(`
-		SELECT u.id, u.username,
-		       COALESCE((SELECT SUM(amount) FROM payment_orders WHERE user_id = u.id AND status = 'paid'), 0)       AS total_recharge,
-		       COALESCE((SELECT SUM(CASE WHEN type IN ('charge','hold','settle') THEN credits WHEN type = 'refund' THEN -credits ELSE 0 END) FROM billing_transactions WHERE user_id = u.id), 0) / 1000000.0 AS total_spend,
-		       u.created_at
-		FROM users u
-		WHERE u.inviter_id = $1
-		ORDER BY u.created_at DESC
-		LIMIT 200
-	`, userID).Find(&rows)
+	err := db.Engine.Context(c.Request.Context()).SQL(inviteeListSQL, userID).Find(&rows)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
 		return
