@@ -5,6 +5,7 @@ transaction per user/day, with a session lock across workers. Never removes
 raw logs or ledger records. --seed enqueues existing days before normal work.
 """
 import argparse
+from datetime import datetime, timedelta
 import os
 import pathlib
 import re
@@ -52,17 +53,33 @@ key_raw = raw.replace("SELECT ll.id,", "SELECT ll.api_key_id, ll.id,").replace(
     "GROUP BY period, bucket, model", "GROUP BY period, bucket, model, api_key_id")
 
 def write_key_metrics(params):
-    q.execute("CREATE TEMP TABLE key_hours ON COMMIT DROP AS SELECT b AT TIME ZONE 'Asia/Shanghai' AS bucket,"
-              "coalesce(m,'') AS model, api_key_id,"+ ",".join("sum("+col+") AS "+col for col in columns.split(","))+" FROM ("+key_raw+") "
-              "agg(period,b,m,api_key_id,"+columns+") GROUP BY b,coalesce(m,''),api_key_id", params)
-    for table, bucket in (("usage_hourly", "bucket"), ("usage_daily", "date_trunc('day',bucket)")):
-        q.execute("WITH totals AS (SELECT "+bucket+" AS bucket,model,api_key_id,"+
-                  ",".join("sum("+col+") AS "+col for col in columns.split(","))+
-                  " FROM key_hours GROUP BY 1,2,3), packed AS "
-                  "(SELECT bucket,model,jsonb_object_agg(api_key_id,to_jsonb(t)-'bucket'-'model'-'api_key_id') AS metrics "
-                  "FROM totals t GROUP BY bucket,model) UPDATE "+table+
-                  " u SET key_metrics=p.metrics FROM packed p WHERE u.user_id=%(p1)s AND "
-                  "u.bucket=p.bucket AND u.model=p.model",params)
+    q.execute("WITH totals AS (SELECT b AT TIME ZONE 'Asia/Shanghai' AS bucket,"
+              "coalesce(m,'') AS model, api_key_id," +
+              ",".join("sum("+col+") AS "+col for col in columns.split(",")) +
+              " FROM ("+key_raw+") agg(period,b,m,api_key_id,"+columns+") "
+              "GROUP BY b,coalesce(m,''),api_key_id), packed AS "
+              "(SELECT bucket,model,jsonb_object_agg(api_key_id,to_jsonb(t)-'bucket'-'model'-'api_key_id') AS metrics "
+              "FROM totals t GROUP BY bucket,model) UPDATE usage_hourly "
+              "u SET key_metrics=p.metrics FROM packed p WHERE u.user_id=%(p1)s AND "
+              "u.bucket=p.bucket AND u.model=p.model", params)
+
+
+def publish_daily(uid, start, end):
+    # Both account and per-key totals come from the same refreshed hour rows.
+    q.execute("INSERT INTO usage_daily SELECT user_id,date_trunc('day',bucket),model,"
+              +sums+" FROM usage_hourly WHERE user_id=%s AND bucket>=%s AND bucket<%s "
+              "GROUP BY user_id,date_trunc('day',bucket),model", (uid, start, end))
+    key_sums = ",".join(f"sum((kv.value->>'{col}')::bigint) AS {col}" for col in columns.split(","))
+    q.execute(f"""WITH totals AS (
+        SELECT model,kv.key,{key_sums} FROM usage_hourly u
+        CROSS JOIN LATERAL jsonb_each(u.key_metrics) kv
+        WHERE user_id=%s AND bucket>=%s AND bucket<%s GROUP BY model,kv.key
+    ), packed AS (
+        SELECT model,jsonb_object_agg(key,to_jsonb(t)-'model'-'key') AS metrics
+        FROM totals t GROUP BY model
+    ) UPDATE usage_daily d SET key_metrics=p.metrics FROM packed p
+      WHERE d.user_id=%s AND d.bucket=%s AND d.model=p.model""", (uid, start, end, uid, start))
+
 
 def consume_changes():
     q.execute("""WITH changed AS (
@@ -73,54 +90,78 @@ def consume_changes():
         UNION ALL SELECT l.user_id,l.created_at FROM
         (SELECT DISTINCT user_id,corr FROM changed WHERE corr<>'') c
         JOIN llm_logs l ON l.user_id=c.user_id AND l.corr_id=c.corr AND l.corr_id<>''
-        UNION ALL SELECT l.user_id,min(l.created_at) FROM
+        UNION ALL SELECT l.user_id,date_trunc('hour',l.created_at) FROM
         (SELECT DISTINCT channel FROM changed WHERE channel IS NOT NULL) c
         JOIN llm_logs l ON l.channel_id=c.channel
-        GROUP BY l.user_id,l.created_at::date
-    ), days AS MATERIALIZED (
-        SELECT user_id,at_time::date AS day,min(at_time) AS earliest
+        GROUP BY 1,2
+    ), days AS (
+        SELECT user_id,at_time::date AS day,array_agg(DISTINCT date_trunc('hour',at_time) ORDER BY date_trunc('hour',at_time)) AS hours
         FROM affected WHERE user_id IS NOT NULL AND at_time IS NOT NULL GROUP BY 1,2
     )
-    INSERT INTO usage_rollup_state(user_id,day)
-    SELECT user_id,day FROM days
-    ON CONFLICT(user_id,day) DO UPDATE SET dirty=true
-    WHERE NOT usage_rollup_state.dirty AND EXISTS
-    (SELECT 1 FROM days d WHERE d.user_id=excluded.user_id AND d.day=excluded.day
-     AND d.earliest<usage_rollup_state.covered_until)
+    INSERT INTO usage_rollup_state AS s(user_id,day,dirty_hours)
+    SELECT user_id,day,hours FROM days
+    ON CONFLICT(user_id,day) DO UPDATE SET dirty=true,
+        dirty_hours=CASE WHEN s.dirty AND s.dirty_hours IS NULL THEN NULL
+          ELSE ARRAY(SELECT DISTINCT h FROM unnest(s.dirty_hours || excluded.dirty_hours) h
+                     WHERE h<s.covered_until) END
+    WHERE excluded.dirty_hours[1]<s.covered_until
     """)
     db.commit()
 
-def rebuild(uid, start, end):
-    params = dict(p1=uid,p2=start,p3=end,p4=start,p5="hour")
-    # A corr_id spanning hours cannot be attributed independently at arbitrary
-    # report boundaries. Read these days directly through the original query.
-    q.execute("""SELECT EXISTS(SELECT 1 FROM llm_logs l WHERE l.user_id=%s AND
-      l.created_at >= %s AND l.created_at < %s AND l.corr_id<>'' AND EXISTS
-      (SELECT 1 FROM llm_logs o WHERE o.user_id=l.user_id AND o.corr_id=l.corr_id AND o.corr_id<>''
-      AND (o.created_at<date_trunc('hour',l.created_at) OR
-           o.created_at>=date_trunc('hour',l.created_at)+interval '1 hour')))""",
-              (uid,start,end))
-    unsafe = q.fetchone()[0]
-    q.execute("DELETE FROM usage_hourly WHERE user_id=%s AND bucket>=%s AND bucket<%s",
-              (uid,start,end))
-    q.execute("DELETE FROM usage_daily WHERE user_id=%s AND bucket=%s",(uid,start))
-    if not unsafe:
+
+def changed_ranges(start, end, covered, unsafe, ready, dirty, hours):
+    if not ready or unsafe or not covered or (dirty and not hours):
+        return [(start, end)]
+    ranges = []
+    for hour in sorted(hours or []):
+        if start <= hour < covered:
+            if ranges and ranges[-1][1] == hour:
+                ranges[-1] = (ranges[-1][0], hour + timedelta(hours=1))
+            else:
+                ranges.append((hour, hour + timedelta(hours=1)))
+    if covered < end:
+        ranges.append((covered, end))
+    return ranges
+
+
+def rebuild(uid, day, end, covered, unsafe, ready, dirty, hours):
+    start = datetime.combine(day, datetime.min.time())
+    ranges = changed_ranges(start, end, covered, unsafe, ready, dirty, hours)
+    q.execute("DELETE FROM usage_daily WHERE user_id=%s AND bucket=%s", (uid, start))
+    # Changes invalidate all matching corr_id hours, including the other side
+    # of a cross-hour pair. Recheck the whole day before leaving raw fallback.
+    for lo, hi in ranges:
+        q.execute("""SELECT EXISTS(SELECT 1 FROM llm_logs l WHERE l.user_id=%s AND
+          l.created_at >= %s AND l.created_at < %s AND l.corr_id<>'' AND EXISTS
+          (SELECT 1 FROM llm_logs o WHERE o.user_id=l.user_id AND o.corr_id=l.corr_id AND o.corr_id<>''
+          AND (o.created_at<date_trunc('hour',l.created_at) OR
+               o.created_at>=date_trunc('hour',l.created_at)+interval '1 hour')))""",
+                  (uid, lo, hi))
+        unsafe = q.fetchone()[0]
+        if unsafe:
+            q.execute("DELETE FROM usage_hourly WHERE user_id=%s AND bucket>=%s AND bucket<%s",
+                      (uid, start, end))
+            break
+        q.execute("DELETE FROM usage_hourly WHERE user_id=%s AND bucket>=%s AND bucket<%s",
+                  (uid, lo, hi))
+        params = dict(p1=uid, p2=lo, p3=hi, p4=lo, p5="hour")
         q.execute("INSERT INTO usage_hourly SELECT %(p1)s,b AT TIME ZONE 'Asia/Shanghai',"
                   "coalesce(m,''),"+sums+" FROM ("+raw+") agg(period,b,m,"+columns+") "
-                  "GROUP BY b,coalesce(m,'')",params)
-        q.execute("INSERT INTO usage_daily SELECT user_id,date_trunc('day',bucket),model,"
-                  +sums+" FROM usage_hourly WHERE user_id=%s AND bucket>=%s AND bucket<%s "
-                  "GROUP BY user_id,date_trunc('day',bucket),model",(uid,start,end))
+                  "GROUP BY b,coalesce(m,'')", params)
         write_key_metrics(params)
-    q.execute("""UPDATE usage_rollup_state SET keys_ready=true,dirty=false,covered_until=%s,unsafe=%s
-                 WHERE user_id=%s AND day=%s""",(end,unsafe,uid,start))
+    if not unsafe:
+        publish_daily(uid, start, end)
+    q.execute("""UPDATE usage_rollup_state SET keys_ready=true,dirty=false,dirty_hours=NULL,covered_until=%s,unsafe=%s
+                 WHERE user_id=%s AND day=%s""", (end, unsafe, uid, day))
+
 
 completed = 0
 for i in range(args.limit):
     if i % 10 == 0:
         consume_changes()
     q.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-    q.execute("""SELECT user_id,day,least(day+interval '1 day',date_trunc('hour',localtimestamp))
+    q.execute("""SELECT user_id,day,least(day+interval '1 day',date_trunc('hour',localtimestamp)),
+                        covered_until,unsafe,keys_ready,dirty,dirty_hours
                  FROM usage_rollup_state WHERE day < date_trunc('hour',localtimestamp)
                  AND (NOT keys_ready OR dirty OR covered_until IS NULL OR covered_until < least(day+interval '1 day',date_trunc('hour',localtimestamp)))
                  ORDER BY day DESC,user_id LIMIT 1""")

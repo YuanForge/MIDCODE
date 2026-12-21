@@ -329,8 +329,15 @@ var luaCharge = redis.NewScript(`
 local bal = tonumber(redis.call("GET", KEYS[1]))
 if not bal then return -2 end
 if bal < tonumber(ARGV[1]) then return -1 end
-return redis.call("DECRBY", KEYS[1], ARGV[1])
+local remaining = redis.call("DECRBY", KEYS[1], ARGV[1])
+redis.call("PEXPIRE", KEYS[1], ARGV[3])
+redis.call("SET", KEYS[2], ARGV[2], "PX", ARGV[3])
+return remaining
 `)
+
+func debitCachedQuota(ctx context.Context, userID, credits int64) (int64, error) {
+	return luaCharge.Run(ctx, cache.Client, []string{quotaKey(userID), quotaVersionKey(userID)}, credits, quotaCacheVersion, quotaLeaseTTL.Milliseconds()).Int64()
+}
 
 // Charge atomically consumes already-authorized quota. If the quota bucket is
 // short, it first reserves a small chunk from DB balance into the Redis quota.
@@ -355,8 +362,7 @@ func chargeLocked(ctx context.Context, userID, credits int64) error {
 	if err := ensureQuota(ctx, userID, credits); err != nil {
 		return err
 	}
-	key := quotaKey(userID)
-	result, err := luaCharge.Run(ctx, cache.Client, []string{key}, credits).Int64()
+	result, err := debitCachedQuota(ctx, userID, credits)
 	if err != nil {
 		return err
 	}
@@ -367,7 +373,7 @@ func chargeLocked(ctx context.Context, userID, credits int64) error {
 		if err := ensureQuota(ctx, userID, credits); err != nil {
 			return err
 		}
-		result, err = luaCharge.Run(ctx, cache.Client, []string{key}, credits).Int64()
+		result, err = debitCachedQuota(ctx, userID, credits)
 		if err != nil {
 			return err
 		}
@@ -380,7 +386,7 @@ func chargeLocked(ctx context.Context, userID, credits int64) error {
 		if err := reserveQuota(ctx, userID, credits, available, "charge_retry"); err != nil {
 			return err
 		}
-		result, err = luaCharge.Run(ctx, cache.Client, []string{key}, credits).Int64()
+		result, err = debitCachedQuota(ctx, userID, credits)
 		if err != nil {
 			return err
 		}
@@ -393,7 +399,7 @@ func chargeLocked(ctx context.Context, userID, credits int64) error {
 			if err := reserveQuota(ctx, userID, credits, available, "charge_retry_wait"); err != nil {
 				return err
 			}
-			result, err = luaCharge.Run(ctx, cache.Client, []string{key}, credits).Int64()
+			result, err = debitCachedQuota(ctx, userID, credits)
 			if err != nil {
 				return err
 			}
@@ -405,7 +411,5 @@ func chargeLocked(ctx context.Context, userID, credits int64) error {
 	if result == -2 {
 		return fmt.Errorf("授权额度异常，请联系管理员")
 	}
-	markQuotaCacheVersion(ctx, userID)
-	expireQuotaCache(ctx, userID)
 	return nil
 }

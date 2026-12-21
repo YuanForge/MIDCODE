@@ -133,33 +133,13 @@ func ConvertFrozenBalance(c *gin.Context) {
 		return
 	}
 
-	var user model.User
-	if found, err := db.Engine.ID(userID).Cols("frozen_balance").Get(&user); err != nil || !found {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取用户信息失败"})
-		return
-	}
-
-	toConvert := req.Amount
-	if toConvert <= 0 || toConvert > user.FrozenBalance {
-		toConvert = user.FrozenBalance
-	}
-	if toConvert <= 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "无可用冻结积分"})
-		return
-	}
-
-	// 原子操作：减少 frozen_balance，增加可用余额。Redis 只作为缓存，失败不影响账务。
-	n, err := db.Engine.Exec(
-		"UPDATE users SET frozen_balance = frozen_balance - $1, balance = balance + $1, reward_balance = reward_balance + $1 WHERE id = $2 AND frozen_balance >= $1",
-		toConvert, userID,
-	)
+	toConvert, err := service.ConvertInviteReward(c.Request.Context(), userID, req.Amount)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "解冻失败，请稍后重试"})
 		return
 	}
-	affected, _ := n.RowsAffected()
-	if affected == 0 {
-		c.JSON(http.StatusConflict, gin.H{"error": "冻结积分不足"})
+	if toConvert == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "无可用冻结积分"})
 		return
 	}
 

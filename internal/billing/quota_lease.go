@@ -136,6 +136,14 @@ func quotaLeaseDebitPlan(leases []model.BillingQuotaLease, credits int64) ([]quo
 	return plan, remaining == 0
 }
 
+var luaReserveQuota = redis.NewScript(`
+redis.call("INCRBY",KEYS[1],ARGV[1])
+redis.call("PEXPIRE",KEYS[1],ARGV[3])
+redis.call("SET",KEYS[2],ARGV[2],"PX",ARGV[3])
+redis.call("DEL",KEYS[3])
+return 1
+`)
+
 // reserveQuota moves only the missing amount from users.balance into both the DB
 // lease mirror and the Redis quota bucket. The DB part commits first; if Redis
 // fails, releaseReservedQuota puts the reserve back.
@@ -161,72 +169,51 @@ func reserveQuota(ctx context.Context, userID, required, available int64, reason
 		return err
 	}
 
-	rows, err := sess.QueryString("SELECT balance FROM users WHERE id = $1 FOR UPDATE", userID)
-	if err != nil {
-		_ = sess.Rollback()
-		return err
+	// Keep the lease lock in a separate statement so the following snapshot
+	// sees the previous owner's commit. Debit and extend/create together.
+	now := time.Now()
+	var reserved struct {
+		Debited int64 `xorm:"debited"`
+		Saved   int64 `xorm:"saved"`
 	}
-	if len(rows) == 0 {
+	found, err := sess.SQL(`WITH debited AS (
+ UPDATE users SET balance=balance-$2 WHERE id=$1 AND balance >= $2 RETURNING id
+), extended AS (
+ UPDATE billing_quota_leases SET reserved_credits=reserved_credits+$2,
+ remaining_credits=remaining_credits+$2,expires_at=$3,updated_at=$4
+ WHERE id=(SELECT id FROM billing_quota_leases WHERE user_id=$1 AND status='active'
+           AND expires_at>$4 ORDER BY id DESC LIMIT 1)
+ AND EXISTS (SELECT FROM debited) RETURNING id
+), added AS (
+ INSERT INTO billing_quota_leases(user_id,reserved_credits,remaining_credits,status,reason,expires_at,created_at,updated_at)
+ SELECT id,$2,$2,'active',$5,$3,$4,$4 FROM debited WHERE NOT EXISTS(SELECT FROM extended)
+ RETURNING id
+)
+SELECT (SELECT count(*) FROM debited) AS debited,
+ (SELECT count(*) FROM extended)+(SELECT count(*) FROM added) AS saved`, userID, needed, now.Add(quotaLeaseTTL), now, reason).Get(&reserved)
+	if err != nil || !found || reserved.Debited != 1 || reserved.Saved != 1 {
 		_ = sess.Rollback()
-		return fmt.Errorf("用户不存在")
+		if err != nil {
+			return err
+		}
+		if reserved.Debited == 0 {
+			return fmt.Errorf("余额不足")
+		}
+		return fmt.Errorf("授权额度写入失败")
 	}
-	balance, _ := strconv.ParseInt(rows[0]["balance"], 10, 64)
-	if balance < needed {
-		_ = sess.Rollback()
-		return fmt.Errorf("余额不足")
-	}
-
 	reserve := needed
-
-	if _, err := sess.Exec("UPDATE users SET balance = balance - $1 WHERE id = $2 AND balance >= $1", reserve, userID); err != nil {
-		_ = sess.Rollback()
-		return err
-	}
-
-	expiresAt := quotaLeaseExpiresAt()
-	var lease model.BillingQuotaLease
-	found, err := sess.Where("user_id = ? AND status = ? AND expires_at > ?", userID, "active", time.Now()).Desc("id").Get(&lease)
-	if err != nil {
-		_ = sess.Rollback()
-		return err
-	}
-	if found {
-		lease.ReservedCredits += reserve
-		lease.RemainingCredits += reserve
-		lease.ExpiresAt = expiresAt
-		if _, err := sess.ID(lease.ID).Cols("reserved_credits", "remaining_credits", "expires_at", "updated_at").Update(&lease); err != nil {
-			_ = sess.Rollback()
-			return err
-		}
-	} else {
-		lease = model.BillingQuotaLease{
-			UserID:           userID,
-			ReservedCredits:  reserve,
-			RemainingCredits: reserve,
-			Status:           "active",
-			Reason:           reason,
-			ExpiresAt:        expiresAt,
-		}
-		if _, err := sess.Insert(&lease); err != nil {
-			_ = sess.Rollback()
-			return err
-		}
-	}
 
 	if err := sess.Commit(); err != nil {
 		return err
 	}
 
-	key := quotaKey(userID)
-	if err := cache.Client.IncrBy(ctx, key, reserve).Err(); err != nil {
+	keys := []string{quotaKey(userID), quotaVersionKey(userID), balanceKey(userID)}
+	if err := luaReserveQuota.Run(ctx, cache.Client, keys, reserve, quotaCacheVersion, quotaLeaseTTL.Milliseconds()).Err(); err != nil {
 		if releaseErr := releaseReservedQuota(ctx, userID, reserve, "redis_reserve_failed"); releaseErr != nil {
 			log.Printf("[quota] release reserve after redis failure failed user=%d reserve=%d err=%v", userID, reserve, releaseErr)
 		}
 		return err
 	}
-	markQuotaCacheVersion(ctx, userID)
-	expireQuotaCache(ctx, userID)
-	InvalidateBalanceCache(ctx, userID)
 	return nil
 }
 
@@ -458,15 +445,13 @@ func ApplyQuotaDelta(ctx context.Context, userID, delta int64) error {
 		_, err = SyncQuotaToRedis(ctx, userID)
 		return err
 	}
-	result, err := luaCharge.Run(ctx, cache.Client, []string{key}, amount).Int64()
+	result, err := debitCachedQuota(ctx, userID, amount)
 	if err != nil {
 		return err
 	}
 	if result < 0 {
 		return fmt.Errorf("授权额度补偿失败")
 	}
-	markQuotaCacheVersion(ctx, userID)
-	expireQuotaCache(ctx, userID)
 	return nil
 }
 
@@ -623,78 +608,40 @@ func ReclaimExpiredQuotaLeases(ctx context.Context, limit int) (int, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	var leases []model.BillingQuotaLease
-	if err := db.Engine.Context(ctx).
-		Where("status = ? AND expires_at < ?", "active", time.Now().Add(-quotaLeaseReclaimGrace)).
-		Asc("expires_at").
-		Limit(limit).
-		Find(&leases); err != nil {
+	cutoff := time.Now().Add(-quotaLeaseReclaimGrace)
+	var due []struct {
+		UserID int64 `xorm:"user_id"`
+	}
+	if err := db.Engine.Context(ctx).SQL(`SELECT l.user_id FROM billing_quota_leases l
+ JOIN users u ON u.id=l.user_id
+ WHERE l.status='active' AND l.expires_at<$1
+ GROUP BY l.user_id ORDER BY min(l.expires_at),l.user_id LIMIT $2`, cutoff, limit).Find(&due); err != nil {
 		return 0, err
 	}
-
-	reclaimed := 0
-	for _, lease := range leases {
-		if err := reclaimQuotaLease(ctx, lease.ID); err != nil {
-			return reclaimed, err
-		}
-		reclaimed++
-	}
-	return reclaimed, nil
-}
-
-func reclaimQuotaLease(ctx context.Context, leaseID int64) error {
-	sess := db.Engine.NewSession()
-	defer sess.Close()
-	if err := sess.Begin(); err != nil {
-		return err
-	}
-
-	var lease model.BillingQuotaLease
-	found, err := sess.ID(leaseID).Get(&lease)
-	if err != nil {
-		_ = sess.Rollback()
-		return err
-	}
-	if !found || lease.Status != "active" || lease.ExpiresAt.Add(quotaLeaseReclaimGrace).After(time.Now()) {
-		return sess.Commit()
-	}
-	if _, err := sess.Exec("SELECT pg_advisory_xact_lock($1, $2)", quotaLeaseLockNamespace, lease.UserID); err != nil {
-		_ = sess.Rollback()
-		return err
-	}
-	found, err = sess.ID(leaseID).Get(&lease)
-	if err != nil {
-		_ = sess.Rollback()
-		return err
-	}
-	if !found || lease.Status != "active" || lease.ExpiresAt.Add(quotaLeaseReclaimGrace).After(time.Now()) {
-		return sess.Commit()
-	}
-
-	remaining := lease.RemainingCredits
-	if remaining > 0 {
-		if _, err := sess.Exec("UPDATE users SET balance = balance + $1 WHERE id = $2", remaining, lease.UserID); err != nil {
-			_ = sess.Rollback()
+	total := 0
+	for _, row := range due {
+		// Serialize the cache invalidation with charges on every API replica.
+		err := withChargeLock(ctx, row.UserID, nil, func() error {
+			n, amount, err := reclaimDueLeases(ctx, row.UserID, cutoff, limit-total)
+			if err == nil && n > 0 {
+				total += n
+				if amount > 0 {
+					log.Printf("[quota] reclaimed user=%d leases=%d credits=%d", row.UserID, n, amount)
+				}
+			}
 			return err
+		})
+		if err != nil {
+			return total, err
+		}
+		if total >= limit {
+			break
 		}
 	}
-	lease.RemainingCredits = 0
-	lease.Status = "expired"
-	if _, err := sess.ID(lease.ID).Cols("remaining_credits", "status", "updated_at").Update(&lease); err != nil {
-		_ = sess.Rollback()
-		return err
-	}
-	if err := sess.Commit(); err != nil {
-		return err
-	}
-	clearQuotaCache(ctx, lease.UserID)
-	InvalidateBalanceCache(ctx, lease.UserID)
-	return nil
+	return total, nil
 }
 
-// ReclaimExpiredQuotaLeasesForUser returns all expired quota leases for a user
-// to the durable DB balance. It is intentionally cheap to call on read/charge
-// paths so a stalled background syncer cannot strand spendable credits.
+// ReclaimExpiredQuotaLeasesForUser returns unused expired credits to free balance.
 func ReclaimExpiredQuotaLeasesForUser(ctx context.Context, userID int64) (int, int64, error) {
 	if userID <= 0 {
 		return 0, 0, nil
@@ -708,7 +655,13 @@ func ReclaimExpiredQuotaLeasesForUser(ctx context.Context, userID int64) (int, i
 )`, userID, cutoff).Scan(&due); err != nil || !due {
 		return 0, 0, err
 	}
-	sess := db.Engine.NewSession()
+	return reclaimDueLeases(ctx, userID, cutoff, 0)
+}
+
+// Re-read the rows only after taking the same lock as debits and refunds.
+// Never use a populated XORM bean as a filter: it loses timestamp precision.
+func reclaimDueLeases(ctx context.Context, userID int64, cutoff time.Time, limit int) (int, int64, error) {
+	sess := db.Engine.NewSession().Context(ctx)
 	defer sess.Close()
 	if err := sess.Begin(); err != nil {
 		return 0, 0, err
@@ -723,7 +676,8 @@ WITH target AS (
     SELECT id, remaining_credits
     FROM billing_quota_leases
     WHERE user_id = $1 AND status = 'active' AND expires_at < $2
-    FOR UPDATE
+    AND EXISTS (SELECT 1 FROM users WHERE id=$1)
+    ORDER BY expires_at,id LIMIT NULLIF($3::bigint,0) FOR UPDATE
 ),
 summed AS (
     SELECT COUNT(*)::bigint AS lease_count,
@@ -748,7 +702,7 @@ updated_leases AS (
 SELECT
     (SELECT COUNT(*) FROM updated_leases) AS lease_count,
     (SELECT reclaim_amount FROM summed) AS reclaim_amount,
-    (SELECT COUNT(*) FROM updated_user) AS updated_user_count`, userID, cutoff)
+    (SELECT COUNT(*) FROM updated_user) AS updated_user_count`, userID, cutoff, limit)
 	if err != nil {
 		_ = sess.Rollback()
 		return 0, 0, err
@@ -767,7 +721,7 @@ SELECT
 	if err := sess.Commit(); err != nil {
 		return 0, 0, err
 	}
-	if reclaimed > 0 {
+	if reclaimed > 0 && amount > 0 {
 		clearQuotaCache(ctx, userID)
 		InvalidateBalanceCache(ctx, userID)
 	}

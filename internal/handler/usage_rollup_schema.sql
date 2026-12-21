@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS usage_rollup_state (
 ALTER TABLE usage_hourly ADD COLUMN IF NOT EXISTS key_metrics jsonb;
 ALTER TABLE usage_daily ADD COLUMN IF NOT EXISTS key_metrics jsonb;
 ALTER TABLE usage_rollup_state ADD COLUMN IF NOT EXISTS keys_ready boolean NOT NULL DEFAULT false;
+-- A dirty day without hour details requires a full rebuild (including legacy rows).
+ALTER TABLE usage_rollup_state ADD COLUMN IF NOT EXISTS dirty_hours timestamp[];
 
 -- Append-only until consumed. Source transactions never wait for a backfill.
 CREATE TABLE IF NOT EXISTS usage_rollup_changes (

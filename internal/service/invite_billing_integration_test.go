@@ -255,4 +255,34 @@ CREATE TABLE billing_refund_jobs (user_id BIGINT, corr_id TEXT, status TEXT);`)
 	track(1, "no-parent", "refund", 40)
 	process()
 	checkTarget("no-parent", false, 3)
+
+	if err := engine.Sync2(new(model.BillingTransaction), new(model.BillingQuotaLease), new(model.BalanceSyncJob)); err != nil {
+		t.Fatal(err)
+	}
+	exec("UPDATE users SET frozen_balance=100,reward_balance=0,balance=50 WHERE id=1")
+	exec("ALTER TABLE balance_sync_jobs ADD CONSTRAINT reject_test CHECK(delta<>31)")
+	if _, err := ConvertInviteReward(context.Background(), 1, 31); err == nil {
+		t.Fatal("expected outbox failure")
+	}
+	if n, err := ConvertInviteReward(context.Background(), 1, 40); err != nil || n != 40 {
+		t.Fatalf("partial %d %v", n, err)
+	}
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := ConvertInviteReward(context.Background(), 1, 0); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	var ok bool
+	err = engine.DB().QueryRowContext(context.Background(), `SELECT frozen_balance=0 AND reward_balance=100 AND balance=150 AND
+ (SELECT count(*)=2 AND sum(b.credits)=100 AND min(b.balance_after)=90 AND max(b.balance_after)=150
+ FROM billing_transactions b JOIN balance_sync_jobs j ON j.corr_id=b.corr_id AND j.delta=b.credits AND j.user_id=b.user_id
+ WHERE b.type='invite_convert' AND b.user_id=1 AND j.status='pending') FROM users WHERE id=1`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatalf("conversion not atomic: %v", err)
+	}
 }

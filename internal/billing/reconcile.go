@@ -33,7 +33,8 @@ WITH ledger AS (
         COALESCE(SUM(CASE
             WHEN type IN ('charge', 'hold', 'settle') THEN -GREATEST(credits - model_credit_charged, 0)
             WHEN type IN ('refund', 'recharge') THEN GREATEST(credits - model_credit_charged, 0)
-            WHEN type = 'adjust' THEN credits
+            WHEN type IN ('transfer_out','market_hold') THEN -credits
+            WHEN type IN ('adjust','transfer_in','market_release','invite_convert') THEN credits
             ELSE 0
         END), 0)::bigint AS ledger_balance
     FROM billing_transactions
@@ -51,10 +52,10 @@ compared AS (
         u.balance AS db_balance,
         COALESCE(a.active_lease, 0)::bigint AS active_lease,
         (u.balance + COALESCE(a.active_lease, 0))::bigint AS spendable_balance,
-        l.ledger_balance,
-        (u.balance + COALESCE(a.active_lease, 0) - l.ledger_balance)::bigint AS diff
-    FROM ledger l
-    JOIN users u ON u.id = l.user_id
+        COALESCE(l.ledger_balance, 0) AS ledger_balance,
+        (u.balance + COALESCE(a.active_lease, 0) - COALESCE(l.ledger_balance, 0))::bigint AS diff
+    FROM users u
+    LEFT JOIN ledger l ON u.id = l.user_id
     LEFT JOIN active_lease a ON a.user_id = u.id
 )
 SELECT *, COUNT(*) OVER() AS mismatch_count
