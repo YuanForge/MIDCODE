@@ -1,6 +1,7 @@
 # Robot financial summary API
 
 GET /api/v1/bot/users/{user_id}/financial-summary
+GET /api/v1/bot/qq/{qq}/financial-summary
 Authorization: Bearer bot_YOUR_SECRET
 
 X-API-Key is also accepted. Never place secrets in URLs. Ordinary inference API keys and login JWTs cannot call this endpoint. Valid dedicated keys can read any user's summary; they cannot generate models or manage keys. Revocation is checked on every request. Invalid keys 401, malformed positive integer IDs 400, nonexistent users 404, backend errors/timeouts 503. Responses use Cache-Control: no-store.
@@ -8,6 +9,8 @@ X-API-Key is also accepted. Never place secrets in URLs. Ordinary inference API 
 Response fields: user_id, currency (CNY), timezone (Asia/Shanghai), balance_cny, yesterday {start_at,end_at,consumed_cny}, last_7_days {start_at,end_at,consumed_cny}, as_of. Monetary values are exact six-decimal strings in CNY; internal precision credits are not exposed. Balance uses the same live balance source as /user/balance. Statistics and balance are sequential reads, not a cross-service atomic snapshot.
 
 Yesterday is the previous Beijing calendar day; last_7_days ends at today's Beijing midnight and includes seven completed days. End timestamps are exclusive. Consumption matches dashboard request attribution: charge/hold/settle minus refunds, attributed to the earliest charge/hold/settle of each correlation (refund-only groups use their earliest timestamp). Later refunds follow original request date; recharge/transfers/admin adjustments do not count. All billing ledger types of supported products participate, not just LLM logs. Net values are not clamped. History aggregation has a 15-second context timeout; no false zero on error.
+
+Both routes sum seven completed Beijing days from the live ledger tables installed by `scripts/dashboard_credit_live.sql`. The query reads the baseline and transaction deltas together, including open holds and late refunds. It falls back to the ledger only if the tables are missing or the initial backfill is incomplete. Other query errors still return 503.
 
 Root administrator login session only:
 - POST /api/admin/bot-keys with JSON {"name":"robot"} returns 201 with id/name/key/scope. Raw key is shown once; only SHA-256 is stored.

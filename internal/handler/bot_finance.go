@@ -168,13 +168,40 @@ func botCNY(n int64) string {
 	return fmt.Sprintf("%s%d.%06d", sign, whole, part)
 }
 
-const botSpendQuery = `WITH grouped AS (
+// The live ledger rollup attributes later refunds to the original request day.
+// Use both parts in one snapshot: dashboard_credit_daily excludes open holds,
+// but these are part of the bot's historical spend. No ready marker means
+// the backfill is incomplete, not that the user spent zero.
+const botSpendQuery = `SELECT COALESCE(SUM(credits),0),
+       COALESCE(SUM(credits) FILTER (WHERE day >= $3::date),0)
+FROM (
+ SELECT day,credits FROM dashboard_credit_base
+ WHERE user_id=$1 AND day >= $2::date AND day < $4::date
+ UNION ALL
+ SELECT day,credits FROM dashboard_credit_changes
+ WHERE user_id=$1 AND day >= $2::date AND day < $4::date
+) AS ledger
+HAVING EXISTS (SELECT 1 FROM dashboard_credit_initialized WHERE ready)`
+
+const botLedgerSpendQuery = `WITH grouped AS (
  SELECT COALESCE(corr_id,'tx:'||id::text) AS request_key,
  COALESCE(MIN(created_at) FILTER(WHERE type IN ('charge','hold','settle')),MIN(created_at)) AS usage_at,
  SUM(CASE WHEN type IN ('charge','hold','settle') THEN credits WHEN type='refund' THEN -credits ELSE 0 END) AS credits
  FROM billing_transactions WHERE user_id=$1 GROUP BY COALESCE(corr_id,'tx:'||id::text)
 ) SELECT COALESCE(SUM(credits) FILTER(WHERE usage_at >= $2 AND usage_at < $4),0),
  COALESCE(SUM(credits) FILTER(WHERE usage_at >= $3 AND usage_at < $4),0) FROM grouped`
+
+func botSpend(ctx context.Context, database *sql.DB, userID int64, start, yesterday, end time.Time) (week, day int64, err error) {
+	args := []any{userID, start.Format(time.DateOnly), yesterday.Format(time.DateOnly), end.Format(time.DateOnly)}
+	err = database.QueryRowContext(ctx, botSpendQuery, args...).Scan(&week, &day)
+	// Support installations without dashboard_credit_live.sql. Do not add
+	// a second expensive read on timeouts or other database failures.
+	var pqErr *pq.Error
+	if errors.Is(err, sql.ErrNoRows) || (errors.As(err, &pqErr) && pqErr.Code == "42P01") {
+		err = database.QueryRowContext(ctx, botLedgerSpendQuery, args...).Scan(&week, &day)
+	}
+	return week, day, err
+}
 
 func authorizeBot(c *gin.Context, ctx context.Context) bool {
 	return authorizeBotCapability(c, ctx, false)
@@ -246,9 +273,7 @@ func BotUserFinancialSummary(c *gin.Context) {
 	}
 	now := time.Now()
 	start, yesterday, end := botDateRange(now)
-	wall := func(t time.Time) string { return t.Format("2006-01-02 15:04:05") }
-	var week, day int64
-	err = db.Engine.DB().QueryRowContext(ctx, botSpendQuery, userID, wall(start), wall(yesterday), wall(end)).Scan(&week, &day)
+	week, day, err := botSpend(ctx, db.Engine.DB().DB, userID, start, yesterday, end)
 	if err != nil {
 		c.JSON(503, gin.H{"error": "消费统计暂不可用，请稍后重试"})
 		return
