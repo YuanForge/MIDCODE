@@ -1,4 +1,4 @@
-import { UsersIcon } from 'lucide-react'
+import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon, UsersIcon } from 'lucide-react'
 
 import { TableEmpty } from '@/components/shared/TableEmpty'
 import { TablePagination } from '@/components/shared/TablePagination'
@@ -9,7 +9,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { AdminUser } from '@/lib/api/admin'
 import { cn } from '@/lib/utils'
-import { PAGE_SIZE, fmtBalance, fmtTime, isActive, yuan } from '@/pages/admin/users/userFormat'
+import { PAGE_SIZE, fmtBalance, fmtTime, isActive, yuan, type UserSort } from '@/pages/admin/users/userFormat'
 
 /**
  * Users as a ruled ledger with a selection column. A frozen account carries a red edge and says so in words.
@@ -22,6 +22,8 @@ export function UsersTable({
   page,
   total,
   onPage,
+  sort,
+  onSort,
   selected,
   allSelected,
   onToggle,
@@ -37,6 +39,8 @@ export function UsersTable({
   page: number
   total: number
   onPage: (next: number) => void
+  sort: UserSort
+  onSort: (field: UserSort['sort_by']) => void
   selected: ReadonlySet<number>
   allSelected: boolean
   onToggle: (id: number) => void
@@ -49,6 +53,24 @@ export function UsersTable({
   compact?: boolean
 }) {
   const cols = compact ? 6 : 9
+  function sortHeader(field: UserSort['sort_by'], label: string, className: string) {
+    const active = sort.sort_by === field
+    const descending = sort.sort_order === 'desc'
+    const Icon = !active ? ArrowUpDownIcon : descending ? ArrowDownIcon : ArrowUpIcon
+    return (
+      <TableHead className={className} aria-sort={active ? (descending ? 'descending' : 'ascending') : undefined}>
+        <button
+          type='button'
+          className={cn('inline-flex h-9 cursor-pointer items-center gap-1 rounded-sm hover:text-primary focus-visible:ring-2 focus-visible:ring-ring', active && 'text-primary')}
+          title={active && descending ? '点击升序排列' : '点击降序排列'}
+          onClick={() => onSort(field)}
+        >
+          {label}
+          <Icon className='size-3.5' aria-hidden />
+        </button>
+      </TableHead>
+    )
+  }
   return (
     <div className='glass overflow-hidden'>
       <Table className={compact ? undefined : 'min-w-[1100px]'}>
@@ -62,8 +84,8 @@ export function UsersTable({
             {compact ? null : <TableHead>邮箱</TableHead>}
             <TableHead className='w-24'>状态</TableHead>
             {compact ? null : <TableHead className='w-28'>分组</TableHead>}
-            <TableHead className='w-32 text-right'>余额（¥）</TableHead>
-            {compact ? null : <TableHead className='w-44'>注册时间</TableHead>}
+            {sortHeader('balance', '余额（¥）', 'w-32 text-right')}
+            {compact ? null : sortHeader('created_at', '注册时间', 'w-44')}
             <TableHead className='text-right'>操作</TableHead>
           </TableRow>
         </TableHeader>

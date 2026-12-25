@@ -181,6 +181,40 @@ test('today reads as calls, failures and sign-ups, and a figure the server left 
   }
 })
 
+test('user sorting keeps applied filters and returns to page one without stale selections', async ({ page }) => {
+  await page.route('**/api/admin/**', (route) => {
+    const { pathname, searchParams } = new URL(route.request().url())
+    if (pathname === '/api/admin/me') return route.fulfill(json({ permissions: ['*'] }))
+    if (pathname !== '/api/admin/users') return route.fulfill(json({}))
+    const username = ['username', 'sort_by', 'sort_order', 'page'].map((key) => searchParams.get(key)).join('/')
+    return route.fulfill(json({ users: [{ id: 1, username, balance: 1000000 }], total: 21 }))
+  })
+  await page.goto('/admin/users')
+  const table = page.getByRole('table').first()
+  const balance = table.getByRole('button', { name: /余额/ })
+  const created = table.getByRole('button', { name: '注册时间' })
+  const result = table.locator('tbody tr[data-row]').first()
+  await expect(result).toContainText('/created_at/desc/1')
+  await page.getByRole('textbox', { name: '用户名' }).fill('demo')
+  await page.getByRole('button', { name: '查询', exact: true }).click()
+  await expect(result).toContainText('demo/created_at/desc/1')
+  await balance.click()
+  await expect(result).toContainText('demo/balance/desc/1')
+  await page.getByRole('button', { name: '下一页' }).click()
+  await expect(result).toContainText('demo/balance/desc/2')
+  await result.getByRole('checkbox').click()
+  await balance.click()
+  await expect(result).toContainText('demo/balance/asc/1')
+  await expect(result.getByRole('checkbox')).not.toBeChecked()
+  await expect(table.getByRole('columnheader', { name: /余额/ })).toHaveAttribute('aria-sort', 'ascending')
+  await created.click()
+  await expect(result).toContainText('demo/created_at/desc/1')
+  await created.press('Enter')
+  await expect(result).toContainText('demo/created_at/asc/1')
+  await page.getByRole('button', { name: '重置', exact: true }).click()
+  await expect(result.locator('td').nth(2)).toHaveText('/created_at/desc/1')
+})
+
 test('an account opens beside the user table on a wide window, and in a dialog below that', async ({ page }) => {
   const users = [
     { id: 10482, username: 'lin_chen', email: 'lin.chen@example.com', is_active: true, balance: 128400000, created_at: '2026-11-21T09:00:00+08:00' },

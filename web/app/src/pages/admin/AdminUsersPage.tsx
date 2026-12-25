@@ -20,7 +20,7 @@ import { UserDetailDialog } from '@/pages/admin/users/UserDetailDialog'
 import { UserDetailPanel } from '@/pages/admin/users/UserDetailPanel'
 import { UserFilters } from '@/pages/admin/users/UserFilters'
 import { UsersTable } from '@/pages/admin/users/UsersTable'
-import { PAGE_SIZE, activeVipChoices, buildUserParams, emptyFilters, type UserFilterState } from '@/pages/admin/users/userFormat'
+import { PAGE_SIZE, activeVipChoices, buildUserParams, defaultUserSort, emptyFilters, type UserFilterState, type UserSort } from '@/pages/admin/users/userFormat'
 
 /** The ticks that are still on the page. The same set comes back when none was dropped, so nothing re-renders for it. */
 function keepShown(ticked: Set<number>, ids: number[]) {
@@ -43,14 +43,15 @@ export function AdminUsersPage() {
   const [page, setPage] = useState(1)
   const [filters, setFilters] = useState<UserFilterState>(emptyFilters)
   const [query, setQuery] = useState<Record<string, string>>({})
+  const [sort, setSort] = useState(defaultUserSort)
   const [selected, setSelected] = useState<Set<number>>(() => new Set())
 
   const { data, loading, error: loadError, reload } = useAsync(async () => {
-    const response = await adminApi.listUsers(page, PAGE_SIZE, query)
+    const response = await adminApi.listUsers(page, PAGE_SIZE, { ...query, ...sort })
     const users = Array.isArray(response) ? response : response.users ?? response.items ?? []
     const total = Array.isArray(response) ? users.length : (response as { total?: number }).total ?? users.length
     return { users, total }
-  }, { users: [] as AdminUser[], total: 0 }, [page, query])
+  }, { users: [] as AdminUser[], total: 0 }, [page, query, sort])
 
   const { data: vipGroups } = useAsync(async () => {
     const res = await adminApi.listVipGroups(true)
@@ -101,6 +102,14 @@ export function AdminUsersPage() {
   function goPage(next: number) {
     setSelected(new Set())
     setPage(next)
+  }
+
+  function sortUsers(field: UserSort['sort_by']) {
+    goPage(1)
+    setSort((current) => ({
+      sort_by: field,
+      sort_order: current.sort_by === field && current.sort_order === 'desc' ? 'asc' : 'desc',
+    }))
   }
 
   function toggle(id: number) {
@@ -214,6 +223,7 @@ export function AdminUsersPage() {
         onSearch={() => search(buildUserParams(filters))}
         onReset={() => {
           setFilters(emptyFilters)
+          setSort(defaultUserSort)
           search({})
         }}
       />
@@ -236,6 +246,8 @@ export function AdminUsersPage() {
           page={page}
           total={data.total}
           onPage={goPage}
+          sort={sort}
+          onSort={sortUsers}
           selected={selected}
           allSelected={allSelected}
           onToggle={toggle}

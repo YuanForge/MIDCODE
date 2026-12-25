@@ -38,7 +38,25 @@ func ResetUserPassword(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "密码已重置"})
 }
 
+// Use the same ordering for page selection and after the joins. effective_balance
+// is the computed SELECT alias in the first query and a page column in the second.
+func adminUserOrder(field, direction string) string {
+	order := " DESC"
+	if direction == "asc" {
+		order = " ASC"
+	}
+	switch field {
+	case "balance":
+		return "effective_balance" + order + ", u.id DESC"
+	case "created_at":
+		return "u.created_at" + order + ", u.id DESC"
+	default:
+		return "u.id DESC"
+	}
+}
+
 // GET /admin/users — 用户列表（分页 + 复合筛选）
+// 排序参数: sort_by(balance/created_at), sort_order(asc/desc)
 // 支持参数: email(模糊), uid, status(active/frozen), group, balance_min, balance_max,
 //
 //	created_after, created_before (YYYY-MM-DD 或 RFC3339)
@@ -140,9 +158,10 @@ func ListUsers(c *gin.Context) {
 	offsetArg := argIdx + 1
 	args = append(args, size, (page-1)*size)
 
+	orderBy := " ORDER BY " + adminUserOrder(c.Query("sort_by"), c.Query("sort_order"))
 	pageSQL := `WITH page AS MATERIALIZED (
  SELECT u.*, ` + balanceExpr + ` AS effective_balance FROM users u ` + where +
-		" ORDER BY u.id DESC LIMIT $" + strconv.Itoa(limitArg) + " OFFSET $" + strconv.Itoa(offsetArg) + `
+		orderBy + " LIMIT $" + strconv.Itoa(limitArg) + " OFFSET $" + strconv.Itoa(offsetArg) + `
  ), invites AS (SELECT inviter_id,count(*) AS n FROM users WHERE inviter_id IN (SELECT id FROM page) GROUP BY inviter_id),
  spend AS (`
 	const rawSpend = `SELECT user_id,sum(CASE WHEN type='refund' THEN -credits ELSE credits END) AS n FROM billing_transactions
@@ -155,7 +174,7 @@ func ListUsers(c *gin.Context) {
  ) amounts GROUP BY user_id`
 	suffix := `) SELECT u.id,u.username,u.email,u.role,u."group",u.vip_recharge_baseline,u.effective_balance AS balance,u.is_active,
  u.frozen_reason,u.rebate_ratio,u.created_at,coalesce(i.n,0) AS invite_count,coalesce(s.n,0) AS total_spent
- FROM page u LEFT JOIN invites i ON u.id=i.inviter_id LEFT JOIN spend s ON u.id=s.user_id ORDER BY u.id DESC`
+ FROM page u LEFT JOIN invites i ON u.id=i.inviter_id LEFT JOIN spend s ON u.id=s.user_id` + orderBy
 	spendSQL := rawSpend
 	var ready bool
 	if _, err := db.Engine.Context(c.Request.Context()).SQL("SELECT EXISTS(SELECT 1 FROM key_spend_ready)").Get(&ready); err == nil && ready {

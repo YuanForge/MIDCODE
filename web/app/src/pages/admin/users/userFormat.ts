@@ -2,6 +2,9 @@ import type { AdminUser, AdminVIPGroup } from '@/lib/api/admin'
 
 export const PAGE_SIZE = 20
 
+export type UserSort = { sort_by: 'balance' | 'created_at'; sort_order: 'asc' | 'desc' }
+export const defaultUserSort: UserSort = { sort_by: 'created_at', sort_order: 'desc' }
+
 export type UserFilterState = {
   username: string
   email: string
