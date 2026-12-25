@@ -21,8 +21,7 @@ func applyAPIKeyAuth(c *gin.Context, apiKey *model.APIKey) bool {
 		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "账户管理需要登录"})
 		return false
 	}
-	user := &model.User{}
-	if found, _ := db.Engine.ID(apiKey.UserID).Cols("group", "is_active").Get(user); found {
+	if user, err := service.LookupAuthUser(c.Request.Context(), apiKey.UserID); err == nil && user.Found {
 		if !user.IsActive {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "账户已被冻结，请联系管理员"})
 			return false
@@ -47,9 +46,7 @@ func effectiveAPIKeyType(keyType string) string {
 }
 
 func lowPriceKeysDisabled() bool {
-	var setting model.SystemSetting
-	found, _ := db.Engine.Where("key = ?", "show_low_price_key").Cols("value").Get(&setting)
-	return found && strings.EqualFold(strings.TrimSpace(setting.Value), "false")
+	return service.LowPriceKeysDisabled()
 }
 
 // Auth supports both X-API-Key header and Authorization: Bearer JWT.

@@ -248,6 +248,10 @@ func ReplaceAPIKeyModelGroups(ctx context.Context, userID, keyID int64, groupIDs
 	if err := session.Commit(); err != nil {
 		return err
 	}
+	InvalidateModelGroupRouteCache(keyID)
+	if len(limits) > 0 && limits[0] != nil {
+		InvalidateAPIKeyHotCache()
+	}
 	return nil
 }
 

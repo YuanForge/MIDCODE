@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"fanapi/internal/db"
 	"fanapi/internal/model"
@@ -88,49 +89,87 @@ func SelectModelGroupRoutes(ctx context.Context, apiKeyID int64, routingModel, p
 	if routingModel == "" {
 		return nil, fmt.Errorf("routing model is required")
 	}
-	query := db.Engine.Context(ctx).Table("api_key_model_groups").Alias("akmg").
-		Select(`akmg.group_id AS route_group_id,
-			akmg.priority AS route_priority,
-			akmg.id AS route_binding_id,
-			mg.model_provider_id AS route_model_provider_id,
-			c.*`).
-		Join("INNER", "model_groups mg", "mg.id = akmg.group_id").
-		Join("INNER", "model_providers mp", "mp.id = mg.model_provider_id").
-		Join("INNER", "model_group_models mgm", "mgm.group_id = mg.id").
-		Join("INNER", "channels c", "c.id = mgm.channel_id").
-		Join("INNER", "model_providers cp", "cp.id = c.model_provider_id").
-		Where("akmg.api_key_id = ?", apiKeyID).
-		And("mgm.routing_model = ?", routingModel).
-		And("mg.is_active = true").
-		And("c.is_active = true").
-		And("mp.is_active = true").
-		And("cp.is_active = true").
-		And("c.model_provider_id = mg.model_provider_id")
-	if protocol = strings.ToLower(strings.TrimSpace(protocol)); protocol != "" {
-		query = query.And("LOWER(COALESCE(NULLIF(BTRIM(c.protocol), ''), 'openai')) = ?", protocol)
+	protocol = strings.ToLower(strings.TrimSpace(protocol))
+
+	loadRoutes := func(qctx context.Context) ([]ModelGroupRoute, error) {
+		query := db.Engine.Context(qctx).Table("api_key_model_groups").Alias("akmg").
+			Select(`akmg.group_id AS route_group_id,
+				akmg.priority AS route_priority,
+				akmg.id AS route_binding_id,
+				mg.model_provider_id AS route_model_provider_id,
+				c.*`).
+			Join("INNER", "model_groups mg", "mg.id = akmg.group_id").
+			Join("INNER", "model_providers mp", "mp.id = mg.model_provider_id").
+			Join("INNER", "model_group_models mgm", "mgm.group_id = mg.id").
+			Join("INNER", "channels c", "c.id = mgm.channel_id").
+			Join("INNER", "model_providers cp", "cp.id = c.model_provider_id").
+			Where("akmg.api_key_id = ?", apiKeyID).
+			And("mgm.routing_model = ?", routingModel).
+			And("mg.is_active = true").
+			And("c.is_active = true").
+			And("mp.is_active = true").
+			And("cp.is_active = true").
+			And("c.model_provider_id = mg.model_provider_id")
+		if protocol != "" {
+			query = query.And("LOWER(COALESCE(NULLIF(BTRIM(c.protocol), ''), 'openai')) = ?", protocol)
+		}
+		if len(excludedIDs) > 0 {
+			query = query.NotIn("c.id", excludedIDs)
+		}
+		var rows []modelGroupRouteRow
+		if err := query.OrderBy("akmg.priority ASC, akmg.id ASC").Find(&rows); err != nil {
+			return nil, err
+		}
+		routes := buildModelGroupRoutes(rows, nil)
+		if len(routes) == 0 {
+			configured, err := db.Engine.Context(qctx).Where("api_key_id = ?", apiKeyID).Exist(new(model.APIKeyModelGroup))
+			if err != nil {
+				return nil, err
+			}
+			if !configured {
+				return nil, ErrAPIKeyModelGroupsNotConfigured
+			}
+			return nil, fmt.Errorf("no model %q is available in API key groups", routingModel)
+		}
+		if err := validateModelGroupRouteProviders(routingModel, routes); err != nil {
+			return nil, err
+		}
+		return routes, nil
 	}
+
 	if len(excludedIDs) > 0 {
-		query = query.NotIn("c.id", excludedIDs)
+		return loadRoutes(ctx)
 	}
-	var rows []modelGroupRouteRow
-	if err := query.OrderBy("akmg.priority ASC, akmg.id ASC").Find(&rows); err != nil {
+
+	cacheKey := modelGroupRouteCacheKey{
+		apiKeyID:     apiKeyID,
+		routingModel: routingModel,
+		protocol:     protocol,
+	}
+	if cached, ok := modelGroupRouteHotCache.get(cacheKey); ok {
+		return cloneModelGroupRoutes(cached), nil
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	routes := buildModelGroupRoutes(rows, nil)
-	if len(routes) == 0 {
-		configured, err := db.Engine.Context(ctx).Where("api_key_id = ?", apiKeyID).Exist(new(model.APIKeyModelGroup))
+	sfKey := itoa64(apiKeyID) + "\x00" + routingModel + "\x00" + protocol
+	v, err, _ := modelGroupRouteHotCache.sf.Do(sfKey, func() (interface{}, error) {
+		if cached, ok := modelGroupRouteHotCache.get(cacheKey); ok {
+			return cached, nil
+		}
+		qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		routes, err := loadRoutes(qctx)
 		if err != nil {
 			return nil, err
 		}
-		if !configured {
-			return nil, ErrAPIKeyModelGroupsNotConfigured
-		}
-		return nil, fmt.Errorf("no model %q is available in API key groups", routingModel)
-	}
-	if err := validateModelGroupRouteProviders(routingModel, routes); err != nil {
+		modelGroupRouteHotCache.set(cacheKey, cloneModelGroupRoutes(routes), modelGroupRouteHotCacheTTL)
+		return routes, nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	return routes, nil
+	return cloneModelGroupRoutes(v.([]ModelGroupRoute)), nil
 }
 
 func SelectHealthyModelGroupRoutes(ctx context.Context, apiKeyID int64, routingModel, protocol string, excludedIDs ...int64) ([]ModelGroupRoute, error) {

@@ -397,6 +397,7 @@ func AdminUpdateReseller(c *gin.Context) {
 		reseller.IsActive = *req.IsActive
 		cols = append(cols, "is_active")
 		_, _ = db.Engine.ID(reseller.UserID).Cols("is_active").Update(&model.User{IsActive: *req.IsActive})
+		service.InvalidateAuthUserCache(reseller.UserID)
 	}
 	if len(cols) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "没有可更新字段"})

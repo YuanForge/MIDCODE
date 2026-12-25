@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"fanapi/internal/cache"
 	"fanapi/internal/db"
@@ -68,6 +69,10 @@ func newPoolKeyStateError(kind error, format string, args ...interface{}) error 
 
 func clearPoolAssignments(ctx context.Context, poolID int64) {
 	if poolID <= 0 {
+		return
+	}
+	invalidatePoolKeyPoolCache(poolID)
+	if cache.Client == nil {
 		return
 	}
 	pattern := fmt.Sprintf(assignKeyFmt, poolID, 0)
@@ -158,40 +163,69 @@ func ResetChannelPoolRuntimeState(ctx context.Context, channelID int64) error {
 //
 // 上游失败不改变 Key 可用状态，旧版本的耗尽标记也不再阻挡新请求。
 func GetOrAssignPoolKey(ctx context.Context, poolID, entityID int64) (*model.PoolKey, error) {
-	// 检查号池本身是否启用
-	pool := &model.KeyPool{}
-	found, err := db.Engine.ID(poolID).Get(pool)
-	if err != nil {
-		return nil, fmt.Errorf("号池 %d: 读取失败: %w", poolID, err)
+	cacheKey := poolKeyCacheKey{poolID: poolID, entityID: entityID}
+	if cached, ok := poolKeyHotCache.get(cacheKey); ok {
+		return clonePoolKey(cached), nil
 	}
-	if !found {
-		return nil, fmt.Errorf("号池 %d 不存在", poolID)
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	if !pool.IsActive {
-		return nil, fmt.Errorf("号池 %d 已停用", poolID)
-	}
-
-	assignKey := fmt.Sprintf(assignKeyFmt, poolID, entityID)
-
-	// 1. 查询当前分配
-	assignedIDStr, err := cache.Client.Get(ctx, assignKey).Result()
-	if err == nil {
-		var assignedID int64
-		fmt.Sscanf(assignedIDStr, "%d", &assignedID)
-
-		key := &model.PoolKey{}
-		found, dbErr := db.Engine.Where("id = ? AND pool_id = ? AND is_active = true", assignedID, poolID).Get(key)
-		if dbErr == nil && found {
-			return key, nil
+	sfKey := itoa64(poolID) + ":" + itoa64(entityID)
+	v, err, _ := poolKeyHotCache.sf.Do(sfKey, func() (interface{}, error) {
+		if cached, ok := poolKeyHotCache.get(cacheKey); ok {
+			return cached, nil
 		}
-	}
+		qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
 
-	return RotatePoolKeySkipping(ctx, poolID, entityID, nil)
+		// 检查号池本身是否启用
+		pool := &model.KeyPool{}
+		found, err := db.Engine.ID(poolID).Get(pool)
+		if err != nil {
+			return nil, fmt.Errorf("号池 %d: 读取失败: %w", poolID, err)
+		}
+		if !found {
+			return nil, fmt.Errorf("号池 %d 不存在", poolID)
+		}
+		if !pool.IsActive {
+			return nil, fmt.Errorf("号池 %d 已停用", poolID)
+		}
+
+		assignKey := fmt.Sprintf(assignKeyFmt, poolID, entityID)
+
+		// 1. 查询当前分配
+		if cache.Client != nil {
+			assignedIDStr, err := cache.Client.Get(qctx, assignKey).Result()
+			if err == nil {
+				var assignedID int64
+				fmt.Sscanf(assignedIDStr, "%d", &assignedID)
+
+				key := &model.PoolKey{}
+				found, dbErr := db.Engine.Where("id = ? AND pool_id = ? AND is_active = true", assignedID, poolID).Get(key)
+				if dbErr == nil && found {
+					poolKeyHotCache.set(cacheKey, *clonePoolKey(*key), poolKeyHotCacheTTL)
+					return *key, nil
+				}
+			}
+		}
+
+		key, err := RotatePoolKeySkipping(qctx, poolID, entityID, nil)
+		if err != nil {
+			return nil, err
+		}
+		poolKeyHotCache.set(cacheKey, *clonePoolKey(*key), poolKeyHotCacheTTL)
+		return *key, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return clonePoolKey(v.(model.PoolKey)), nil
 }
 
 // RotatePoolKeySkipping 只跳过当前请求已试过的 Key，不写入跨请求的失败/耗尽状态。
 // 认证、限流、网关错误均可在当前请求内换 Key；下一请求仍可使用启用的 Key。
 func RotatePoolKeySkipping(ctx context.Context, poolID, entityID int64, skipKeyIDs []int64) (*model.PoolKey, error) {
+	invalidatePoolKeyEntityCache(poolID, entityID)
 	skip := make(map[int64]bool, len(skipKeyIDs))
 	for _, id := range skipKeyIDs {
 		if id > 0 {

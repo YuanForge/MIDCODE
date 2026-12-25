@@ -76,6 +76,9 @@ func CreateVIPGroup(ctx context.Context, group *model.VIPGroup) error {
 		return err
 	}
 	_, err := db.Engine.Context(ctx).Insert(group)
+	if err == nil {
+		InvalidateVIPDiscountCache()
+	}
 	return err
 }
 
@@ -96,6 +99,7 @@ func UpdateVIPGroup(ctx context.Context, group *model.VIPGroup) error {
 	if affected == 0 {
 		return fmt.Errorf("VIP 分组不存在")
 	}
+	InvalidateVIPDiscountCache()
 	return nil
 }
 
@@ -156,6 +160,10 @@ func DeleteVIPGroup(ctx context.Context, id int64, clearUsers bool) error {
 	if err := session.Commit(); err != nil {
 		return err
 	}
+	InvalidateVIPDiscountCache()
+	if clearUsers && userCount > 0 {
+		InvalidateAuthUserCache()
+	}
 	return nil
 }
 
@@ -176,7 +184,11 @@ func SetUserVIPGroup(ctx context.Context, userID int64, groupCode string) error 
 		_ = sess.Rollback()
 		return err
 	}
-	return sess.Commit()
+	if err := sess.Commit(); err != nil {
+		return err
+	}
+	InvalidateAuthUserCache(userID)
+	return nil
 }
 
 func ValidateAssignableVIPGroup(ctx context.Context, groupCode string) error {
@@ -208,6 +220,7 @@ func RefreshUserVIPGroup(ctx context.Context, userID int64) (string, int64, erro
 	if err := sess.Commit(); err != nil {
 		return "", 0, err
 	}
+	InvalidateAuthUserCache(userID)
 	return group, totalRecharge, nil
 }
 
@@ -406,17 +419,31 @@ func VIPDiscountBpsForGroup(group string) int64 {
 	if group == "" || db.Engine == nil {
 		return 10000
 	}
-	var vip model.VIPGroup
-	found, err := db.Engine.Where("code = ? AND is_active = true", group).
-		Cols("discount_bps").
-		Get(&vip)
-	if err != nil || !found {
+	if cached, ok := vipDiscountHotCache.get(group); ok {
+		return cached
+	}
+	v, err, _ := vipDiscountHotCache.sf.Do(group, func() (interface{}, error) {
+		if cached, ok := vipDiscountHotCache.get(group); ok {
+			return cached, nil
+		}
+		var vip model.VIPGroup
+		found, err := db.Engine.Where("code = ? AND is_active = true", group).
+			Cols("discount_bps").
+			Get(&vip)
+		if err != nil {
+			return int64(10000), err
+		}
+		bps := int64(10000)
+		if found && vip.DiscountBps > 0 {
+			bps = vip.DiscountBps
+		}
+		vipDiscountHotCache.set(group, bps, vipDiscountHotCacheTTL)
+		return bps, nil
+	})
+	if err != nil {
 		return 10000
 	}
-	if vip.DiscountBps <= 0 {
-		return 10000
-	}
-	return vip.DiscountBps
+	return v.(int64)
 }
 
 func normalizeVIPGroup(group *model.VIPGroup) {

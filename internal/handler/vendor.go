@@ -525,5 +525,6 @@ func AdminSetPoolKeyVendor(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新失败"})
 		return
 	}
+	service.InvalidatePoolKeyCache(0)
 	c.JSON(http.StatusOK, gin.H{"message": "绑定成功"})
 }

@@ -405,6 +405,8 @@ func DeleteUser(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "事务提交失败"})
 		return
 	}
+	service.InvalidateAuthUserCache(id)
+	service.InvalidateAPIKeyHotCache()
 	c.JSON(http.StatusOK, gin.H{"message": "用户已删除"})
 }
 
@@ -455,6 +457,7 @@ func FreezeUser(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
 		return
 	}
+	service.InvalidateAuthUserCache(id)
 	msg := "账户已冻结"
 	if !req.Freeze {
 		msg = "账户已解冻"
@@ -526,5 +529,6 @@ func BatchUpdateUsers(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "事务提交失败"})
 		return
 	}
+	service.InvalidateAuthUserCache(req.IDs...)
 	c.JSON(http.StatusOK, gin.H{"message": "批量操作成功", "count": len(req.IDs)})
 }

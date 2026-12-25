@@ -318,6 +318,7 @@ func apiKeyCacheKey(keyHash string) string {
 }
 
 func deleteAPIKeyCache(ctx context.Context, keyHash string) error {
+	InvalidateAPIKeyHotCache(keyHash)
 	if cache.Client == nil {
 		return errors.New("API key cache is unavailable")
 	}
@@ -395,24 +396,70 @@ func RevokeAPIKey(ctx context.Context, keyID int64) error {
 	return finishAPIKeyMutation(ctx, apiKey.KeyHash, affected, err, deleteAPIKeyCache)
 }
 
+type apiKeyLookupRow struct {
+	model.APIKey     `xorm:"extends"`
+	ExpiresInSeconds *float64 `xorm:"expires_in_seconds"`
+}
+
+func apiKeyHotTTL(expiresInSeconds *float64) time.Duration {
+	if expiresInSeconds == nil {
+		return apiKeyHotCacheTTL
+	}
+	if *expiresInSeconds <= 0 {
+		return 0
+	}
+	remaining := time.Duration(*expiresInSeconds * float64(time.Second))
+	if remaining < apiKeyHotCacheTTL {
+		return remaining
+	}
+	return apiKeyHotCacheTTL
+}
+
 // LookupAPIKey 通过哈希查找活跃的 APIKey。
 func LookupAPIKey(ctx context.Context, rawKey string) (*model.APIKey, error) {
 	h := sha256.Sum256([]byte(rawKey))
 	keyHash := hex.EncodeToString(h[:])
+
 	var key model.APIKey
-	found, err := db.Engine.Context(ctx).SQL(`UPDATE api_keys SET last_used_at=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
- WHERE key_hash=? AND is_active AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP)
- RETURNING *`, keyHash).Get(&key)
-	if err != nil {
-		return nil, fmt.Errorf("密钥验证失败")
+	if cached, ok := apiKeyHotCache.get(keyHash); ok {
+		key = cached
+	} else {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("密钥验证失败")
+		}
+		v, err, _ := apiKeyHotCache.sf.Do(keyHash, func() (interface{}, error) {
+			if cached, ok := apiKeyHotCache.get(keyHash); ok {
+				return cached, nil
+			}
+			qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			var row apiKeyLookupRow
+			found, err := db.Engine.Context(qctx).SQL(`SELECT api_keys.*,
+ EXTRACT(EPOCH FROM (expires_at - CURRENT_TIMESTAMP))::double precision AS expires_in_seconds
+ FROM api_keys
+ WHERE key_hash=? AND is_active AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP)`, keyHash).Get(&row)
+			if err != nil {
+				return nil, fmt.Errorf("密钥验证失败")
+			}
+			if !found {
+				return nil, fmt.Errorf("API Key 无效或已过期")
+			}
+			if ttl := apiKeyHotTTL(row.ExpiresInSeconds); ttl > 0 {
+				apiKeyHotCache.set(keyHash, *cloneAPIKey(row.APIKey), ttl)
+			}
+			return row.APIKey, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		key = v.(model.APIKey)
 	}
-	if !found {
-		return nil, fmt.Errorf("API Key 无效或已过期")
-	}
+
 	if err := CheckKeySpendAvailable(ctx, &key); err != nil {
 		return nil, err
 	}
-	return &key, nil
+	touchAPIKeyLastUsed(key.ID)
+	return cloneAPIKey(key), nil
 }
 
 func CheckKeySpendAvailable(ctx context.Context, key *model.APIKey) error {

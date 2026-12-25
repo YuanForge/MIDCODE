@@ -20,6 +20,8 @@ func startJobs(ctx context.Context, cfg *config.Config) error {
 
 	billing.StartBalanceSyncer(ctx)
 	billing.StartBillingReconciler(ctx)
+	service.StartAPIKeyLastUsedUpdater(ctx)
+	service.StartChannelEventRecorder(ctx)
 	service.StartBillingRefundJobWorker(ctx)
 	service.StartBillingPostBillingJobWorker(ctx)
 	service.StartUSDCNYExchangeRateSyncer(ctx)

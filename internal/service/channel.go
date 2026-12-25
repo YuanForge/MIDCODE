@@ -99,10 +99,18 @@ func activeModelProviderChannels(ctx context.Context, channels []model.Channel) 
 
 // InvalidateChannelCache 删除渠道对应的 Redis 缓存。
 func InvalidateChannelCache(ctx context.Context, channelID int64) {
+	InvalidateModelGroupRouteCache()
+	if cache.Client == nil {
+		return
+	}
 	cache.Client.Del(ctx, fmt.Sprintf("channel:%d", channelID))
 }
 
 func invalidateChannelRouteCaches(ctx context.Context, channels ...model.Channel) {
+	InvalidateModelGroupRouteCache()
+	if cache.Client == nil {
+		return
+	}
 	keys := make(map[string]struct{})
 	for _, ch := range channels {
 		if ch.ID > 0 {
@@ -928,28 +936,64 @@ func weightedRandom(channels []model.Channel) *model.Channel {
 	return &channels[0]
 }
 
-// isChannelUnhealthy 当渠道近期错误率超过 errRateThreshold 时返回 true。
-// 使用每个渠道每个时间窗口对应的两个 Redis 计数器。
-func isChannelUnhealthy(ctx context.Context, channelID int64) bool {
-	window := time.Now().Truncate(errRateWindow).Unix()
-	okKey := fmt.Sprintf("ch_stat:%d:%d:ok", channelID, window)
-	errKey := fmt.Sprintf("ch_stat:%d:%d:err", channelID, window)
+func channelStatRedisKey(channelID, window int64, event string) string {
+	return fmt.Sprintf("ch_stat:%d:%d:%s", channelID, window, event)
+}
 
-	okStr, _ := cache.Client.Get(ctx, okKey).Result()
-	errStr, _ := cache.Client.Get(ctx, errKey).Result()
-	okCount, _ := strconv.ParseInt(okStr, 10, 64)
-	errCount, _ := strconv.ParseInt(errStr, 10, 64)
-	total := okCount + errCount
-	if total < errRateMinReqs {
+func parseRedisInt64(v interface{}) int64 {
+	switch typed := v.(type) {
+	case string:
+		n, _ := strconv.ParseInt(typed, 10, 64)
+		return n
+	case []byte:
+		n, _ := strconv.ParseInt(string(typed), 10, 64)
+		return n
+	case int64:
+		return typed
+	case int:
+		return int64(typed)
+	default:
+		return 0
+	}
+}
+
+// isChannelUnhealthy 当渠道近期错误率超过 errRateThreshold 时返回 true。
+// 使用每个渠道每个时间窗口对应的两个 Redis 计数器，合并为单次 MGet 并做短 TTL 进程内缓存。
+func isChannelUnhealthy(ctx context.Context, channelID int64) bool {
+	if channelID <= 0 || cache.Client == nil {
 		return false
 	}
-	return float64(errCount)/float64(total) > errRateThreshold
+	window := time.Now().Truncate(errRateWindow).Unix()
+	cacheKey := channelHealthCacheKey{channelID: channelID, window: window}
+	if unhealthy, ok := channelHealthHotCache.get(cacheKey); ok {
+		return unhealthy
+	}
+	sfKey := itoa64(channelID) + ":" + itoa64(window)
+	v, err, _ := channelHealthHotCache.sf.Do(sfKey, func() (interface{}, error) {
+		if unhealthy, ok := channelHealthHotCache.get(cacheKey); ok {
+			return unhealthy, nil
+		}
+		okKey := channelStatRedisKey(channelID, window, "ok")
+		errKey := channelStatRedisKey(channelID, window, "err")
+		qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		vals, err := cache.Client.MGet(qctx, okKey, errKey).Result()
+		if err != nil || len(vals) < 2 {
+			return false, err
+		}
+		okCount := parseRedisInt64(vals[0])
+		errCount := parseRedisInt64(vals[1])
+		total := okCount + errCount
+		unhealthy := total >= errRateMinReqs && float64(errCount)/float64(total) > errRateThreshold
+		channelHealthHotCache.set(cacheKey, unhealthy, channelHealthHotCacheTTL)
+		return unhealthy, nil
+	})
+	if err != nil {
+		return false
+	}
+	return v.(bool)
 }
 
 func recordChannelEvent(ctx context.Context, channelID int64, event string) {
-	window := time.Now().Truncate(errRateWindow).Unix()
-	key := fmt.Sprintf("ch_stat:%d:%d:%s", channelID, window, event)
-	cache.Client.Incr(ctx, key)
-	// TTL = 2 个窗口周期，确保旧数据干净过期
-	cache.Client.Expire(ctx, key, errRateWindow*2)
+	enqueueChannelEvent(ctx, channelID, event)
 }

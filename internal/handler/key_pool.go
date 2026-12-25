@@ -269,5 +269,8 @@ func ImportPoolKeys(c *gin.Context) {
 		}
 		imported++
 	}
+	if imported > 0 {
+		service.InvalidatePoolKeyCache(poolID)
+	}
 	c.JSON(http.StatusOK, gin.H{"imported": imported, "skipped": skipped})
 }

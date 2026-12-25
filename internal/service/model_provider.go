@@ -178,6 +178,7 @@ func UpdateModelProvider(ctx context.Context, provider *model.ModelProvider) err
 		}
 		return err
 	}
+	InvalidateModelGroupRouteCache()
 	return nil
 }
 
@@ -190,6 +191,7 @@ func ToggleModelProvider(ctx context.Context, id int64, active bool) error {
 	if affected == 0 {
 		return ErrModelProviderNotFound
 	}
+	InvalidateModelGroupRouteCache()
 	return nil
 }
 
@@ -216,6 +218,7 @@ func DeleteModelProvider(ctx context.Context, id int64) error {
 	if affected == 0 {
 		return ErrModelProviderNotFound
 	}
+	InvalidateModelGroupRouteCache()
 	return nil
 }
 

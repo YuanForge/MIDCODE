@@ -197,7 +197,11 @@ func UpdateModelGroup(ctx context.Context, group *model.ModelGroup) error {
 			return rollback(err)
 		}
 	}
-	return session.Commit()
+	if err := session.Commit(); err != nil {
+		return err
+	}
+	InvalidateModelGroupRouteCache()
+	return nil
 }
 
 func ToggleModelGroup(ctx context.Context, id int64, active bool) error {
@@ -219,7 +223,11 @@ func ToggleModelGroup(ctx context.Context, id int64, active bool) error {
 			return err
 		}
 	}
-	return session.Commit()
+	if err := session.Commit(); err != nil {
+		return err
+	}
+	InvalidateModelGroupRouteCache()
+	return nil
 }
 
 func DeleteModelGroup(ctx context.Context, id int64) error {
@@ -237,6 +245,9 @@ func DeleteModelGroup(ctx context.Context, id int64) error {
 		return fmt.Errorf("model group still contains models")
 	}
 	_, err := db.Engine.ID(id).Delete(new(model.ModelGroup))
+	if err == nil {
+		InvalidateModelGroupRouteCache()
+	}
 	return err
 }
 
@@ -327,6 +338,7 @@ func BindModelGroupModel(ctx context.Context, groupID int64, channelID int64, ro
 	if err := session.Commit(); err != nil {
 		return nil, err
 	}
+	InvalidateModelGroupRouteCache()
 	return binding, nil
 }
 
@@ -336,6 +348,9 @@ func UnbindModelGroupModel(ctx context.Context, groupID, bindingID int64) error 
 		return fmt.Errorf("group and model binding are required")
 	}
 	_, err := db.Engine.Where("id = ? AND group_id = ?", bindingID, groupID).Delete(new(model.ModelGroupModel))
+	if err == nil {
+		InvalidateModelGroupRouteCache()
+	}
 	return err
 }
 

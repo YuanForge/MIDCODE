@@ -105,6 +105,7 @@ func UpdateSettings(c *gin.Context) {
 			}
 		}
 	}
+	service.InvalidateSystemSettingCache()
 	c.JSON(http.StatusOK, gin.H{"message": "设置已更新"})
 }
 
