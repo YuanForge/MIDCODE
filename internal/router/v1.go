@@ -18,6 +18,7 @@ func registerV1Routes(authed *gin.RouterGroup, deps Dependencies) {
 	authed.POST("/v1/conversations", handler.SaveConversation)
 	authed.DELETE("/v1/conversations/:id", handler.DeleteConversation)
 
+	authed.POST("/alpha/search", middleware.APIKeyOnly(), handler.AlphaSearchProxy)
 	v1 := authed.Group("/v1")
 	v1.Use(middleware.APIKeyOnly())
 	{
@@ -25,6 +26,7 @@ func registerV1Routes(authed *gin.RouterGroup, deps Dependencies) {
 		v1.POST("/chat/completions", handler.LLMProxy)
 		v1.POST("/messages", handler.ClaudeProxy)
 		v1.POST("/messages/count_tokens", handler.ClaudeCountTokens)
+		v1.POST("/alpha/search", handler.AlphaSearchProxy)
 		v1.POST("/responses", handler.ResponsesProxy)
 		v1.POST("/responses/compact", handler.ResponsesCompactProxy)
 		v1.GET("/responses", handler.ResponsesWSProxy)

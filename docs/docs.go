@@ -137,6 +137,63 @@ const docTemplate = `{
                 }
             }
         },
+        "/alpha/search": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "按成功的搜索请求计费，每次 0.01 元。仅支持已接入搜索的 Responses 模型，返回原始搜索结果。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "LLM"
+                ],
+                "summary": "独立网页搜索",
+                "parameters": [
+                    {
+                        "description": "搜索请求，必须包含字符串 model，可包含 id、input、commands 和 settings",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/model.AlphaSearchRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "搜索结果",
+                        "schema": {
+                            "$ref": "#/definitions/model.AlphaSearchResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "搜索参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/model.APIErrorResponse"
+                        }
+                    },
+                    "402": {
+                        "description": "余额不足",
+                        "schema": {
+                            "$ref": "#/definitions/model.APIErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "该模型没有可用的搜索渠道",
+                        "schema": {
+                            "$ref": "#/definitions/model.APIErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/user/balance": {
             "get": {
                 "security": [
@@ -345,6 +402,63 @@ const docTemplate = `{
                                     "type": "integer"
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/alpha/search": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "按成功的搜索请求计费，每次 0.01 元。仅支持已接入搜索的 Responses 模型，返回原始搜索结果。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "LLM"
+                ],
+                "summary": "独立网页搜索",
+                "parameters": [
+                    {
+                        "description": "搜索请求，必须包含字符串 model，可包含 id、input、commands 和 settings",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/model.AlphaSearchRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "搜索结果",
+                        "schema": {
+                            "$ref": "#/definitions/model.AlphaSearchResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "搜索参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/model.APIErrorResponse"
+                        }
+                    },
+                    "402": {
+                        "description": "余额不足",
+                        "schema": {
+                            "$ref": "#/definitions/model.APIErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "该模型没有可用的搜索渠道",
+                        "schema": {
+                            "$ref": "#/definitions/model.APIErrorResponse"
                         }
                     }
                 }
@@ -1563,6 +1677,63 @@ const docTemplate = `{
                 "error": {
                     "type": "string",
                     "example": "请求体 JSON 格式错误"
+                }
+            }
+        },
+        "model.AlphaSearchRequest": {
+            "type": "object",
+            "required": [
+                "model"
+            ],
+            "properties": {
+                "commands": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "id": {
+                    "type": "string",
+                    "example": "search-1"
+                },
+                "input": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                    }
+                },
+                "max_output_tokens": {
+                    "type": "integer",
+                    "example": 2000
+                },
+                "model": {
+                    "type": "string",
+                    "example": "gpt-6-astra"
+                },
+                "reasoning": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "settings": {
+                    "type": "object",
+                    "additionalProperties": {}
+                }
+            }
+        },
+        "model.AlphaSearchResponse": {
+            "type": "object",
+            "properties": {
+                "encrypted_output": {
+                    "type": "string"
+                },
+                "output": {
+                    "type": "string"
+                },
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                    }
                 }
             }
         },

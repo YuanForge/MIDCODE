@@ -84,6 +84,8 @@ func TestBuildUserSwaggerDocIncludesLLMSchemas(t *testing.T) {
 	assertBodyRef("/v1/gemini", "post", "#/definitions/model.GeminiGenerateContentRequest")
 	assertBodyRef("/v1/responses", "post", "#/definitions/model.ResponsesRequest")
 	assertBodyRef("/v1/responses/compact", "post", "#/definitions/model.ResponsesRequest")
+	assertBodyRef("/alpha/search", "post", "#/definitions/model.AlphaSearchRequest")
+	assertBodyRef("/v1/alpha/search", "post", "#/definitions/model.AlphaSearchRequest")
 	assertBodyRef("/v1beta/models/{path}", "post", "#/definitions/model.GeminiGenerateContentRequest")
 	if _, ok := spec.Paths["/v1/images/generations"]["post"]; !ok {
 		t.Fatal("missing OpenAI image generations operation")

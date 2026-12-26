@@ -53,6 +53,9 @@ func passthroughLLMBody(ch *model.Channel, client, upstream string) bool {
 // cannot leak from a previous key.
 func prepareLLMUpstreamAttempt(c *gin.Context, ch *model.Channel, poolKey *model.PoolKey,
 	source map[string]interface{}, clientProto, resolvedModel string, isStream bool, responsesOperation string) (llmUpstreamAttempt, error) {
+	if matchedLLMRoute(c) == alphaSearchRoute {
+		return prepareAlphaSearchAttempt(ch, poolKey, source, resolvedModel)
+	}
 	poolKeyValue := ""
 	poolKeyBaseURL := ""
 	if poolKey != nil {

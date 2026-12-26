@@ -370,13 +370,19 @@ func llmProxy(c *gin.Context) {
 	}
 	// 保存原始请求体字节，供 passthrough_body 模式使用（在任何解析或修改之前）
 	c.Set("raw_body", bodyBytes)
-	reqData, err := decodeLLMRequest(c, bodyBytes)
+	isAlphaSearch := matchedLLMRoute(c) == alphaSearchRoute
+	var reqData map[string]any
+	if isAlphaSearch {
+		reqData, err = decodeAlphaSearch(bodyBytes)
+	} else {
+		reqData, err = decodeLLMRequest(c, bodyBytes)
+	}
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请求体格式错误: " + err.Error()})
 		return
 	}
 
-	if c.GetString("client_proto") == protocolResponses {
+	if !isAlphaSearch && c.GetString("client_proto") == protocolResponses {
 		if removed := omitAmbientBrowserOutputs(reqData); removed > 0 {
 			body, err := json.Marshal(reqData)
 			if err != nil {
@@ -400,7 +406,7 @@ func llmProxy(c *gin.Context) {
 			return
 		}
 		protocolFilter := ""
-		if isResponsesCompact {
+		if isResponsesCompact || isAlphaSearch {
 			protocolFilter = protocolResponses
 		}
 		stableChannels, err = selectAPIKeyModelChannels(c.Request.Context(), apiKeyIDVal, routingModel, protocolFilter)
@@ -411,6 +417,13 @@ func llmProxy(c *gin.Context) {
 				c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 			}
 			return
+		}
+		if isAlphaSearch {
+			stableChannels = alphaSearchChannels(stableChannels)
+			if len(stableChannels) == 0 {
+				c.JSON(http.StatusNotFound, gin.H{"error": "该模型没有可用的搜索渠道"})
+				return
+			}
 		}
 		ch = &stableChannels[0]
 	} else if channelIDStr != "" {
@@ -627,10 +640,15 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 	for k, v := range reqData {
 		origReqData[k] = v
 	}
-	if isOpenAIImageRoute(matchedLLMRoute(c)) {
+	if isOpenAIImageRoute(matchedLLMRoute(c)) || matchedLLMRoute(c) == alphaSearchRoute {
 		origReqData["model"] = routingKey
 	}
 	requestedTier := billing.RequestedTier(origReqData)
+	pricingGroup := userGroup
+	if matchedLLMRoute(c) == alphaSearchRoute {
+		// Standalone searches have one flat price, independent of chat tiers and VIP discounts.
+		pricingGroup, requestedTier = "", billing.TierStandard
+	}
 
 	// 1. 号池 Sticky Key 分配（在 request_script 之前，以便脚本可用 poolKey 变量）
 	entityID := apiKeyIDVal
@@ -664,7 +682,7 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 
 	// 4. 计算预扣金额（含用户分组定价）
 	// 使用原始客户端格式请求（origReqData）：Gemini 转换后不含 messages 字段，会导致 token 估算为 0
-	inputHold, outputHold, calcErr := billing.CalcForUserWithTier(ch, origReqData, userGroup, requestedTier)
+	inputHold, outputHold, calcErr := billing.CalcForUserWithTier(ch, origReqData, pricingGroup, requestedTier)
 	if calcErr != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "计费计算错误: " + calcErr.Error()})
 		return
@@ -686,6 +704,10 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 		"output_hold":    outputHold,
 		"user_group":     userGroup,
 		"requested_tier": requestedTier,
+	}
+	if matchedLLMRoute(c) == alphaSearchRoute {
+		holdMetrics["operation"] = "alpha/search"
+		holdMetrics["web_search_calls"] = 1
 	}
 	var modelCreditCharged int64
 	var walletHeld bool
@@ -908,7 +930,9 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 	if resp.StatusCode != http.StatusOK {
 		bodyErr, _ := readLLMUpstreamErrorBody(resp.Body)
 		attempts = append(attempts, upstreamFailureDetail(resp, bodyErr, headerMS))
-		service.RecordChannelError(c.Request.Context(), channelID)
+		if matchedLLMRoute(c) != alphaSearchRoute || resp.StatusCode >= 500 {
+			service.RecordChannelError(c.Request.Context(), channelID)
+		}
 
 		// 跑 error_script 识别业务错误（含 fatal=余额不足等永久故障）。
 		// 4xx body 通常是 JSON，5xx 也常带结构化错误；非 JSON 时跳过。
@@ -963,6 +987,19 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 			abortMsg = summarizeLLMUpstreamError(resp.StatusCode, bodyErr)
 		}
 		llmRefundAndAbort(c, corrID, userID, apiKeyIDVal, totalHold, upstreamCostHold, poolKeyIDVal, resp.StatusCode, abortMsg)
+		return
+	}
+
+	if matchedLLMRoute(c) == alphaSearchRoute {
+		result, resultErr := readAlphaSearchResult(resp.Body)
+		if resultErr != nil {
+			llmRefundAndAbort(c, corrID, userID, apiKeyIDVal, totalHold, upstreamCostHold, poolKeyIDVal, resp.StatusCode, resultErr.Error())
+			return
+		}
+		usage := map[string]any{"operation": "alpha/search", "web_search_calls": 1}
+		enqueueLLMLogPatch(corrID, []string{"upstream_status"}, model.LLMLog{UpstreamStatus: resp.StatusCode})
+		llmSettle(c, ch, origReqData, usage, totalHold, userID, channelID, apiKeyIDVal, poolKeyIDVal, corrID, userGroup)
+		c.Data(http.StatusOK, "application/json", result)
 		return
 	}
 

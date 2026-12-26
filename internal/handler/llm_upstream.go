@@ -139,13 +139,23 @@ func sendMeasuredLLMRequest(c *gin.Context, ch *model.Channel, reqData map[strin
 		upReq.Header.Set("Content-Type", contentType)
 		upReq.Header.Set("Accept", "application/json")
 	}
+	if matchedLLMRoute(c) == alphaSearchRoute {
+		setAlphaSearchHeaders(upReq, c.Request)
+		// Do not follow a redirect to another provider or an HTML login page.
+		client := http.Client{Transport: httpClient.Transport, Timeout: httpClient.Timeout}
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		httpClient = &client
+	}
 	if err := applyChannelAuth(upReq, ch, poolKeyVal, body); err != nil {
 		return nil, nil, err
 	}
 
-	sanitizedHeaders := make(map[string]string, len(upReq.Header))
-	for k, vals := range upReq.Header {
-		sanitizedHeaders[k] = strings.Join(vals, ", ")
+	var sanitizedHeaders map[string]string
+	if matchedLLMRoute(c) != alphaSearchRoute {
+		sanitizedHeaders = make(map[string]string, len(upReq.Header))
+		for k, vals := range upReq.Header {
+			sanitizedHeaders[k] = strings.Join(vals, ", ")
+		}
 	}
 
 	resp, err := performance.do(httpClient, upReq, len(body))
@@ -182,6 +192,9 @@ type llmUpstreamTarget struct {
 }
 
 func resolveLLMUpstreamTarget(baseURL, route, channelProtocol, resolvedModel string, isStream bool, responsesOperation string) llmUpstreamTarget {
+	if route == alphaSearchRoute {
+		return llmUpstreamTarget{URL: alphaSearchURL(baseURL), Protocol: protocolResponses, Dynamic: true}
+	}
 	resolvedBaseURL := resolveLLMTargetURL(baseURL, resolvedModel, isStream, "")
 	fixedURL := resolvedBaseURL
 	if responsesOperation == responsesOperationCompact {
