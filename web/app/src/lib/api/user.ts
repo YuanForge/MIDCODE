@@ -51,6 +51,7 @@ export type ApiKeyRecord = Partial<KeyLimits> & {
   model_groups?: ApiKeyModelGroupBinding[]
   needs_group_binding?: boolean
   is_active?: boolean
+  paused_by_user?: boolean
   total_consumed?: number
   today_consumed?: number
   last_used_at?: string | null
@@ -368,6 +369,8 @@ export const userApi = {
     http.put<{ groups?: ApiKeyModelGroupBinding[] }>(`/user/apikeys/${id}/model-groups`, { group_ids: groupIds, limits }),
   deleteApiKey: (id: number) =>
     http.delete<Record<string, unknown>>(`/user/apikeys/${id}`),
+  setApiKeyStatus: (id: number, active: boolean) =>
+    http.patch<{ id: number; is_active: boolean; paused_by_user: boolean }>(`/user/apikeys/${id}/status`, { is_active: active }),
   renameApiKey: (id: number, name: string) =>
     http.patch<Record<string, unknown>>(`/user/apikeys/${id}`, { name }),
   listChannels: () =>

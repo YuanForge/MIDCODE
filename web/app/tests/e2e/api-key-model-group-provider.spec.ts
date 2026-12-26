@@ -78,7 +78,7 @@ test('selects and orders API key groups independently by model provider', async 
   await page.getByLabel('gpt-plus').check()
   await page.getByRole('tab', { name: /Anthropic/ }).click()
   await page.getByLabel('claude', { exact: true }).check()
-  await page.getByLabel('名称').fill('multi-provider-key')
+  await page.getByRole('dialog').getByLabel('名称', { exact: true }).fill('multi-provider-key')
   await page.getByRole('button', { name: '创建', exact: true }).click()
   await expect.poll(() => createPayload?.group_ids).toEqual([1, 2, 3])
 

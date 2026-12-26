@@ -141,7 +141,11 @@ export function AdminApiKeysPage() {
                         <Badge variant='outline'>{item.key_type || 'api'}</Badge>
                       </TableCell>
                       <TableCell>
-                        <StatusBadge tone={item.is_active ? 'success' : 'danger'}>{item.is_active ? '正常' : '已吊销'}</StatusBadge>
+                        {item.paused_by_user ? (
+                          <StatusBadge tone='neutral'>用户停用</StatusBadge>
+                        ) : (
+                          <StatusBadge tone={item.is_active ? 'success' : 'danger'}>{item.is_active ? '正常' : '已吊销'}</StatusBadge>
+                        )}
                       </TableCell>
                       <TableCell className='text-sm text-muted-foreground'>
                         {item.last_used_at ? new Date(item.last_used_at).toLocaleString('zh-CN') : '从未'}
@@ -150,7 +154,7 @@ export function AdminApiKeysPage() {
                         {item.created_at ? new Date(item.created_at).toLocaleString('zh-CN') : '-'}
                       </TableCell>
                       <TableCell className='text-right'>
-                        {item.is_active && id != null ? (
+                        {(item.is_active || item.paused_by_user) && id != null ? (
                           <Button size='sm' variant='outline' className='text-destructive' onClick={() => setPendingRevokeId(id)}>
                             <BanIcon data-icon='inline-start' />
                             吊销

@@ -1,0 +1,79 @@
+/* Keep key controls within reach when the seven-column ledger no longer fits. */
+.key-ledger {
+  container: keys / inline-size;
+}
+
+.key-ledger .spend-label {
+  display: none;
+}
+
+@container keys (width < 76rem) {
+  .key-ledger table,
+  .key-ledger tbody {
+    display: block;
+    min-width: 0;
+  }
+
+  .key-ledger thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .key-ledger .key-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "name today total"
+      "key status actions"
+      "groups groups groups";
+    align-items: center;
+    gap: 0.4rem 1rem;
+    height: auto;
+    padding: 1rem;
+  }
+
+  .key-ledger .key-row > td {
+    min-width: 0;
+    height: auto;
+    padding: 0;
+  }
+
+  .key-ledger .key-name { grid-area: name; }
+  .key-ledger .key-name > div { width: 100%; }
+  .key-ledger .key-value { grid-area: key; }
+  .key-ledger .key-groups { grid-area: groups; }
+  .key-ledger .key-groups > div { flex-wrap: wrap; }
+  .key-ledger .key-today { grid-area: today; }
+  .key-ledger .key-total { grid-area: total; }
+  .key-ledger .key-status { grid-area: status; justify-self: end; }
+  .key-ledger .key-actions { grid-area: actions; }
+  .key-ledger .spend-label { display: block; }
+}
+
+@container keys (width < 46rem) {
+  .key-ledger .key-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      "name name"
+      "key key"
+      "groups groups"
+      "today total"
+      "actions actions";
+    row-gap: 0.5rem;
+  }
+
+  .key-ledger .key-status { grid-area: 1 / 2; }
+  .key-ledger .key-row > .key-name { padding-right: 5rem; }
+  .key-ledger .key-today,
+  .key-ledger .key-total { text-align: left; white-space: normal; }
+  .key-ledger .key-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 0.25rem;
+  }
+}

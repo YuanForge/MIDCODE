@@ -4,6 +4,7 @@ import { getApiErrorMessage } from '@/lib/api/http'
 import { userApi } from '@/lib/api/user'
 import { Popover } from 'radix-ui'
 import { CCSwitchImport } from '../CCSwitchImport'
+import { KeyStatusButton } from './KeyStatusButton'
 import { KeyRoundIcon, PencilIcon, Trash2Icon } from 'lucide-react'
 
 import { CopyButton } from '@/components/shared/CopyButton'
@@ -15,6 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import type { ApiKeyRecord } from '@/lib/api/user'
 import { formatCredits } from '@/lib/formatters/credits'
 import { cn } from '@/lib/utils'
+import './key-ledger.css'
 
 const COLS = 7
 
@@ -68,13 +70,13 @@ export function KeyTable({
   keys,
   loading,
   onBind,
-  onRenamed,
+  onChanged,
   onDelete,
 }: {
   keys: ApiKeyRecord[]
   loading: boolean
   onBind: (item: ApiKeyRecord) => void
-  onRenamed: () => void
+  onChanged: () => void
   onDelete: (id: number | undefined) => void
 }) {
   return (
@@ -86,7 +88,7 @@ export function KeyTable({
         </h2>
         <p className='text-[13px] text-muted-foreground'>消耗按积分统计，第一组分组优先调用，其余分组用于失败回退</p>
       </div>
-      <div className='glass overflow-hidden'>
+      <div className='key-ledger glass overflow-hidden'>
         <Table className='min-w-[880px]'>
           <TableHeader>
             <TableRow>
@@ -116,14 +118,14 @@ export function KeyTable({
                   const name = item.name || '未命名'
                   const used = lastUsed(item.last_used_at)
                   return (
-                    <TableRow key={item.id ?? index}>
-                      <TableCell>
+                    <TableRow className='key-row' key={item.id ?? index}>
+                      <TableCell className='key-name'>
                         <div className='flex w-48 flex-col gap-0.5'>
-                          <KeyName item={item} onSaved={onRenamed} />
+                          <KeyName item={item} onSaved={onChanged} />
                           {used ? <span className='text-xs text-muted-foreground'>{used}</span> : null}
                         </div>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className='key-value'>
                         <div className='flex items-center gap-1'>
                           <code className='font-mono text-xs text-muted-foreground'>{shortKey(item)}</code>
                           {rawKey ? (
@@ -135,7 +137,7 @@ export function KeyTable({
                           )}
                         </div>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className='key-groups'>
                         <div className='flex items-center gap-2 whitespace-nowrap'>
                           <GroupSummary item={item} />
                           {item.needs_group_binding ? <StatusBadge tone='danger'>需要配置分组</StatusBadge> : null}
@@ -145,21 +147,24 @@ export function KeyTable({
                           </Button>
                         </div>
                       </TableCell>
-                      <TableCell className='text-right'>
+                      <TableCell className='key-today text-right'>
+                        <span className='spend-label text-xs text-muted-foreground'>今日消耗</span>
                         <Spend value={item.today_consumed} />
                       </TableCell>
-                      <TableCell className='text-right'>
+                      <TableCell className='key-total text-right'>
+                        <span className='spend-label text-xs text-muted-foreground'>累计消耗</span>
                         <Spend value={item.total_consumed} strong />
                       </TableCell>
-                      <TableCell>
+                      <TableCell className='key-status'>
                         {item.is_active === false ? (
-                          <StatusBadge tone='neutral'>停用</StatusBadge>
+                          <StatusBadge tone='neutral'>{item.paused_by_user ? '已停用' : '已吊销'}</StatusBadge>
                         ) : (
                           <StatusBadge tone='success'>启用</StatusBadge>
                         )}
                       </TableCell>
-                      <TableCell className='text-right'>
-                        <CCSwitchImport selectedId={String(item.id)} keys={[{ id: String(item.id), name: item.name || '未命名密钥', key: item.viewable ? (item.raw_key ?? item.key ?? '') : '', unavailable: !item.viewable || item.is_active === false || item.needs_group_binding === true || !(item.raw_key || item.key) }]} />
+                      <TableCell className='key-actions text-right'>
+                        <CCSwitchImport disabled={item.is_active === false} selectedId={String(item.id)} keys={[{ id: String(item.id), name: item.name || '未命名密钥', key: item.viewable ? (item.raw_key ?? item.key ?? '') : '', unavailable: !item.viewable || item.is_active === false || item.needs_group_binding === true || !(item.raw_key || item.key) }]} />
+                        <KeyStatusButton item={item} onSaved={onChanged} />
                         <Button
                           variant='ghost'
                           size='sm'

@@ -53,7 +53,7 @@ func TestDeleteAPIKeyCacheDeletesExactHash(t *testing.T) {
 	if err := deleteAPIKeyCache(context.Background(), "deadbeef"); err != nil {
 		t.Fatalf("deleteAPIKeyCache() error = %v", err)
 	}
-	want := [][]interface{}{{"del", "apikey2:deadbeef"}}
+	want := [][]interface{}{{"publish", "midcode:0:api-key:invalidate", "deadbeef"}, {"del", "apikey2:deadbeef"}}
 	if !reflect.DeepEqual(hook.commands, want) {
 		t.Fatalf("Redis commands = %#v, want %#v", hook.commands, want)
 	}

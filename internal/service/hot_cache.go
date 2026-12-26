@@ -301,12 +301,16 @@ func lookupSystemSettingCached(key string) (string, bool) {
 
 // Invalidation helpers called from admin/service write paths.
 func InvalidateAPIKeyHotCache(keyHash ...string) {
+	keyCacheFence.Lock()
+	defer keyCacheFence.Unlock()
+	keyCacheFence.version++
 	if len(keyHash) == 0 {
 		apiKeyHotCache.clear()
 		return
 	}
 	for _, h := range keyHash {
 		if h != "" {
+			apiKeyHotCache.sf.Forget(h)
 			apiKeyHotCache.delete(h)
 		}
 	}

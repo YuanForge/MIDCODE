@@ -70,7 +70,7 @@ func (h *AuthHandler) ListAPIKeys(c *gin.Context) {
 	}
 	var keys []model.APIKey
 	if err := db.Engine.Where("user_id = ?", userID).
-		Cols("id", "name", "key_hash", "raw_key_enc", "credit_limit", "expires_at", "key_type", "is_active", "last_used_at", "created_at").
+		Cols("id", "name", "key_hash", "raw_key_enc", "credit_limit", "expires_at", "key_type", "is_active", "paused_by_user", "last_used_at", "created_at").
 		Desc("id").
 		Find(&keys); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -91,6 +91,7 @@ func (h *AuthHandler) ListAPIKeys(c *gin.Context) {
 		RawKey        string      `json:"raw_key"`
 		Viewable      bool        `json:"viewable"`
 		IsActive      bool        `json:"is_active"`
+		PausedByUser  bool        `json:"paused_by_user"`
 		TotalConsumed int64       `json:"total_consumed"`
 		TodayConsumed int64       `json:"today_consumed"`
 		ModelGroups   interface{} `json:"model_groups"`
@@ -138,6 +139,7 @@ func (h *AuthHandler) ListAPIKeys(c *gin.Context) {
 			RawKey:        rawKey,
 			Viewable:      viewable,
 			IsActive:      k.IsActive,
+			PausedByUser:  k.PausedByUser,
 			TotalConsumed: stats.TotalConsumed,
 			TodayConsumed: stats.TodayConsumed,
 			ModelGroups:   groups,
@@ -202,6 +204,38 @@ func (h *AuthHandler) ReplaceAPIKeyModelGroups(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"groups": groups})
+}
+
+// PATCH /user/apikeys/:id/status
+func (h *AuthHandler) SetAPIKeyStatus(c *gin.Context) {
+	if auth := c.GetString("auth_type"); auth != "jwt" && auth != "jwt_with_key" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "请登录后管理 API 密钥"})
+		return
+	}
+	keyID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || keyID <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "密钥 ID 格式错误"})
+		return
+	}
+	var req struct {
+		IsActive *bool `json:"is_active" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "is_active 必须是布尔值"})
+		return
+	}
+	if err := service.SetAPIKeyStatus(c.Request.Context(), c.GetInt64("user_id"), keyID, *req.IsActive); err != nil {
+		switch {
+		case errors.Is(err, service.ErrAPIKeyNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": "密钥不存在或已被吊销，请刷新后重试"})
+		case errors.Is(err, service.ErrAPIKeyExpired):
+			c.JSON(http.StatusConflict, gin.H{"error": "密钥已过期，请先修改到期时间"})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "密钥状态更新失败，请稍后重试"})
+		}
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"id": keyID, "is_active": *req.IsActive, "paused_by_user": !*req.IsActive})
 }
 
 // PATCH /user/apikeys/:id

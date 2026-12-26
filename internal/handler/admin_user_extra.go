@@ -219,7 +219,7 @@ func AdminListAPIKeys(c *gin.Context) {
 
 	engine := db.Engine
 	sess := engine.Table("api_keys").
-		Select("api_keys.id, api_keys.user_id, api_keys.name, api_keys.key_type, api_keys.is_active, api_keys.last_used_at, api_keys.created_at, users.email AS user_email").
+		Select("api_keys.id, api_keys.user_id, api_keys.name, api_keys.key_type, api_keys.is_active, api_keys.paused_by_user, api_keys.last_used_at, api_keys.created_at, users.email AS user_email").
 		Join("LEFT", "users", "users.id = api_keys.user_id").
 		OrderBy("api_keys.created_at DESC")
 

@@ -102,7 +102,8 @@ test('the groups of a key can be added and removed, and a failed save stays in t
   await save.click()
   await expect(dialog.getByRole('alert')).toHaveText('分组暂时不可用')
   await expect(dialog).toBeVisible()
-  expect(sent).toEqual([{ group_ids: [2] }])
+  const expected = { group_ids: [2], limits: { credit_limit: 0, expires_at: null } }
+  expect(sent).toEqual([expected])
 
   // Sent again, the request is in flight: the dialog cannot be dismissed until it is answered.
   await save.click()
@@ -112,7 +113,7 @@ test('the groups of a key can be added and removed, and a failed save stays in t
   await expect(dialog).toBeVisible()
   release()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  expect(sent).toEqual([{ group_ids: [2] }, { group_ids: [2] }])
+  expect(sent).toEqual([expected, expected])
 })
 
 test('the group editor opens on the provider the key already uses', async ({ page }) => {
@@ -130,4 +131,57 @@ test('a long key name is cut in the dialog text', async ({ page }) => {
   const dialog = page.getByRole('dialog')
   await expect(dialog).toContainText(`「${Array.from(LONG_NAME).slice(0, 20).join('')}…」`)
   await expect(dialog).not.toContainText(LONG_NAME)
+})
+
+test('the owner can pause and resume a key on mobile, but cannot restore a revoked key', async ({ page }) => {
+  const sent: unknown[] = []
+  let active = true
+  await page.addInitScript(() => window.localStorage.setItem('token', 'mock-user-token'))
+  await page.route('**/api/public/settings', (route) => route.fulfill(json({ settings: { site_name: 'MidCode' } })))
+  await page.route('**/api/user/model-groups', (route) => route.fulfill(json({ groups })))
+  await page.route('**/api/user/apikeys**', async (route) => {
+    const req = route.request()
+    if (req.method() === 'PATCH') {
+      expect(new URL(req.url()).pathname).toBe('/api/user/apikeys/10/status')
+      sent.push(req.postDataJSON())
+      if (sent.length === 1) return route.fulfill(json({ error: '暂时无法更新，请重试' }, 409))
+      active = req.postDataJSON().is_active
+      return route.fulfill(json({ id: 10, is_active: active, paused_by_user: !active }))
+    }
+    return route.fulfill(json({ api_keys: [
+      { ...keys[0], is_active: active, paused_by_user: !active },
+      { ...keys[1], is_active: false, paused_by_user: false },
+    ] }))
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/keys')
+  const row = page.getByRole('row').filter({ hasText: LONG_NAME })
+  const revoked = page.getByRole('row').filter({ hasText: '旧版密钥' })
+  const pause = row.getByRole('button', { name: /^停用密钥/ })
+  const resume = row.getByRole('button', { name: /^启用密钥/ })
+  const dialog = page.getByRole('alertdialog')
+  const confirm = dialog.getByRole('button', { name: '确认停用' })
+  const ccSwitch = row.getByRole('button', { name: '导入 CC Switch' })
+
+  await expect(pause).toBeInViewport()
+  await expect(revoked.getByText('已吊销')).toBeVisible()
+  await expect(revoked.getByRole('button', { name: /^(启用|停用)密钥/ })).toHaveCount(0)
+  await pause.click()
+  await expect(dialog).toContainText(LONG_NAME)
+  await expect(dialog).not.toContainText(RAW)
+  await dialog.getByRole('button', { name: '取消' }).click()
+  expect(sent).toEqual([])
+  await pause.click()
+  await confirm.click()
+  await expect(dialog.getByRole('alert')).toHaveText('暂时无法更新，请重试')
+  await confirm.click()
+  await expect(row.getByText('已停用')).toBeVisible()
+  await expect(ccSwitch).toBeDisabled()
+  await page.reload()
+  await expect(resume).toBeInViewport()
+  await resume.click()
+  await dialog.getByRole('button', { name: '确认启用' }).click()
+  await expect(pause).toBeVisible()
+  await expect(ccSwitch).toBeEnabled()
+  expect(sent).toEqual([{ is_active: false }, { is_active: false }, { is_active: true }])
 })

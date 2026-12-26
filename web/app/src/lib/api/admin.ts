@@ -709,6 +709,7 @@ export type AdminAPIKey = {
   name?: string
   key_type?: string
   is_active?: boolean
+  paused_by_user?: boolean
   last_used_at?: string
   created_at?: string
 }

@@ -179,7 +179,7 @@ export function UserKeysPage() {
         </Alert>
       ) : null}
 
-      <KeyTable keys={keys} loading={loading} onBind={openBindings} onRenamed={reload} onDelete={setPendingDeleteId} />
+      <KeyTable keys={keys} loading={loading} onBind={openBindings} onChanged={reload} onDelete={setPendingDeleteId} />
 
       <CreateKeyDialog
         limitsFields={limitsFields}

@@ -6,6 +6,7 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -322,10 +323,12 @@ func deleteAPIKeyCache(ctx context.Context, keyHash string) error {
 	if cache.Client == nil {
 		return errors.New("API key cache is unavailable")
 	}
-	if err := cache.Client.Del(ctx, apiKeyCacheKey(keyHash)).Err(); err != nil {
-		return fmt.Errorf("delete API key cache: %w", err)
-	}
-	return nil
+	// The database mutation is committed even if the caller disconnects.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	publishErr := cache.Client.Publish(ctx, apiKeyInvalidationChannel(cache.Client), keyHash).Err()
+	deleteErr := cache.Client.Del(ctx, apiKeyCacheKey(keyHash)).Err()
+	return errors.Join(publishErr, deleteErr)
 }
 
 func cachedAPIKeyActive(affected int64, err error) error {
@@ -383,6 +386,39 @@ func RenameAPIKey(ctx context.Context, userID, keyID int64, name string) error {
 	return nil
 }
 
+var ErrAPIKeyExpired = errors.New("API key expired")
+
+// SetAPIKeyStatus changes only the owner's pause state. PostgreSQL rechecks the
+// predicate after concurrent writes, so a revoke always wins over a resume.
+func SetAPIKeyStatus(ctx context.Context, userID, keyID int64, active bool) error {
+	var keyHash string
+	err := db.Engine.DB().QueryRowContext(ctx, `UPDATE api_keys
+ SET is_active=$1, paused_by_user=NOT $1
+ WHERE id=$2 AND user_id=$3 AND (is_active OR paused_by_user)
+ AND (NOT $1 OR expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP)
+ RETURNING key_hash`, active, keyID, userID).Scan(&keyHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		if active {
+			expired, err := db.Engine.Context(ctx).Where("id=? AND user_id=? AND (is_active OR paused_by_user) AND expires_at<=CURRENT_TIMESTAMP", keyID, userID).Exist(new(model.APIKey))
+			if err != nil {
+				return err
+			}
+			if expired {
+				return ErrAPIKeyExpired
+			}
+		}
+		return ErrAPIKeyNotFound
+	}
+	if err != nil {
+		return err
+	}
+	// The state is committed. A missed broadcast falls back to the short TTL.
+	if err := deleteAPIKeyCache(ctx, keyHash); err != nil {
+		log.Printf("[apikey] cache invalidation failed for key %d: %v", keyID, err)
+	}
+	return nil
+}
+
 func RevokeAPIKey(ctx context.Context, keyID int64) error {
 	apiKey := &model.APIKey{}
 	found, err := db.Engine.ID(keyID).Cols("id", "key_hash").Get(apiKey)
@@ -392,7 +428,7 @@ func RevokeAPIKey(ctx context.Context, keyID int64) error {
 	if !found {
 		return ErrAPIKeyNotFound
 	}
-	affected, err := db.Engine.ID(apiKey.ID).Cols("is_active").Update(&model.APIKey{IsActive: false})
+	affected, err := db.Engine.ID(apiKey.ID).Cols("is_active", "paused_by_user").Update(&model.APIKey{IsActive: false, PausedByUser: false})
 	return finishAPIKeyMutation(ctx, apiKey.KeyHash, affected, err, deleteAPIKeyCache)
 }
 
@@ -433,6 +469,8 @@ func LookupAPIKey(ctx context.Context, rawKey string) (*model.APIKey, error) {
 			}
 			qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
+			version := apiKeyCacheVersion()
+			started := time.Now()
 			var row apiKeyLookupRow
 			found, err := db.Engine.Context(qctx).SQL(`SELECT api_keys.*,
  EXTRACT(EPOCH FROM (expires_at - CURRENT_TIMESTAMP))::double precision AS expires_in_seconds
@@ -444,8 +482,8 @@ func LookupAPIKey(ctx context.Context, rawKey string) (*model.APIKey, error) {
 			if !found {
 				return nil, fmt.Errorf("API Key 无效或已过期")
 			}
-			if ttl := apiKeyHotTTL(row.ExpiresInSeconds); ttl > 0 {
-				apiKeyHotCache.set(keyHash, *cloneAPIKey(row.APIKey), ttl)
+			if ttl := apiKeyHotTTL(row.ExpiresInSeconds) - time.Since(started); ttl > 0 {
+				cacheAPIKeyIfCurrent(version, keyHash, row.APIKey, ttl)
 			}
 			return row.APIKey, nil
 		})

@@ -57,6 +57,7 @@ func registerUserRoutes(authed *gin.RouterGroup, deps Dependencies) {
 		user.PUT("/apikeys/:id/model-groups", deps.Auth.ReplaceAPIKeyModelGroups)
 		user.DELETE("/apikeys/:id", deps.Auth.DeleteAPIKey)
 		user.PATCH("/apikeys/:id", deps.Auth.RenameAPIKey)
+		user.PATCH("/apikeys/:id/status", deps.Auth.SetAPIKeyStatus)
 		user.PUT("/password", deps.Auth.ChangePassword)
 		user.POST("/bind-email", deps.Auth.BindEmail)
 		user.POST("/reference-images", handler.UploadReferenceImage)
