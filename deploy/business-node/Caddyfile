@@ -23,7 +23,19 @@ midcode.cc, www.midcode.cc, ai.midcode.cc, origin-hk.midcode.cc, ai.midaccs.com,
 			header CF-Connecting-IP *
 		}
 		vars @cloudflare client_ip {http.request.header.CF-Connecting-IP}
-		@shared path /studio-preview /studio-preview/* /media/grok/* /_grok_lookup/* /_grok_content/* /.well-known/acme-challenge/*
+		@studio path /studio-preview /studio-preview/*
+		handle @studio {
+			reverse_proxy https://{$MIDCODE_STUDIO_ORIGIN} {
+				header_up Host {host}
+				header_up -CF-Connecting-IP
+				header_up -X-Midcode-Client-IP
+				flush_interval -1
+				transport http {
+					tls_server_name ai.midcode.cc
+				}
+			}
+		}
+		@shared path /media/grok/* /_grok_lookup/* /_grok_content/* /.well-known/acme-challenge/*
 		handle @shared {
 			reverse_proxy https://{$MIDCODE_SHARED_ORIGIN} {
 				header_up Host midcode.cc
@@ -52,7 +64,7 @@ midcode.cc, www.midcode.cc, ai.midcode.cc, origin-hk.midcode.cc, ai.midaccs.com,
 			}
 		}
 		handle {
-			reverse_proxy 127.0.0.1:8191 {
+			reverse_proxy 127.0.0.1:{$MIDCODE_API_PORT:8307} {
 				header_up X-Real-IP {vars.client_ip}
 				header_up X-Forwarded-For {vars.client_ip}
 				header_up X-Midcode-Client-IP {vars.client_ip}
