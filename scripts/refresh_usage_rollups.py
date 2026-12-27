@@ -81,23 +81,11 @@ def publish_daily(uid, start, end):
       WHERE d.user_id=%s AND d.bucket=%s AND d.model=p.model""", (uid, start, end, uid, start))
 
 
-def consume_changes():
-    q.execute("""WITH changed AS (
-        DELETE FROM usage_rollup_changes WHERE id IN
-        (SELECT id FROM usage_rollup_changes ORDER BY id LIMIT 20000) RETURNING *
-    ), affected AS (
-        SELECT user_id,at_time FROM changed WHERE at_time IS NOT NULL
-        UNION ALL SELECT l.user_id,l.created_at FROM
-        (SELECT DISTINCT user_id,corr FROM changed WHERE corr<>'') c
-        JOIN llm_logs l ON l.user_id=c.user_id AND l.corr_id=c.corr AND l.corr_id<>''
-        UNION ALL SELECT l.user_id,date_trunc('hour',l.created_at) FROM
-        (SELECT DISTINCT channel FROM changed WHERE channel IS NOT NULL) c
-        JOIN llm_logs l ON l.channel_id=c.channel
-        GROUP BY 1,2
-    ), days AS (
+batch_size = 2000
+mark_days = """, days AS (
         SELECT user_id,at_time::date AS day,array_agg(DISTINCT date_trunc('hour',at_time) ORDER BY date_trunc('hour',at_time)) AS hours
         FROM affected WHERE user_id IS NOT NULL AND at_time IS NOT NULL GROUP BY 1,2
-    )
+    ), marked AS (
     INSERT INTO usage_rollup_state AS s(user_id,day,dirty_hours)
     SELECT user_id,day,hours FROM days
     ON CONFLICT(user_id,day) DO UPDATE SET dirty=true,
@@ -105,8 +93,57 @@ def consume_changes():
           ELSE ARRAY(SELECT DISTINCT h FROM unnest(s.dirty_hours || excluded.dirty_hours) h
                      WHERE h<s.covered_until) END
     WHERE excluded.dirty_hours[1]<s.covered_until
-    """)
+    )"""
+
+
+def consume_changes():
+    # Commit log and ledger invalidations independently of channel history.
+    q.execute("""WITH changed AS (
+        DELETE FROM usage_rollup_changes WHERE id IN
+        (SELECT id FROM usage_rollup_changes WHERE channel IS NULL ORDER BY id LIMIT %s)
+        RETURNING user_id,at_time,corr
+    ), affected AS (
+        SELECT user_id,at_time FROM changed WHERE at_time IS NOT NULL
+        UNION ALL SELECT l.user_id,l.created_at FROM
+        (SELECT DISTINCT user_id,corr FROM changed WHERE corr<>'') c
+        JOIN llm_logs l ON l.user_id=c.user_id AND l.corr_id=c.corr AND l.corr_id<>''
+    )""" + mark_days + " SELECT count(*) FROM changed", (batch_size,))
+    count = q.fetchone()[0]
     db.commit()
+    return count
+
+
+def consume_channels():
+    # Snapshot exact event IDs. A later protocol change must survive this pass,
+    # including inserts that commit out of sequence. The session lock spans commits.
+    q.execute("""SELECT channel,array_agg(id) FROM usage_rollup_changes
+                 WHERE channel IS NOT NULL GROUP BY channel ORDER BY min(id)""")
+    channels = q.fetchall()
+    db.commit()
+    for channel, ids in channels:
+        cursor = None
+        pages = 0
+        while True:
+            # Follow idx_llm_logs_channel_created even when many timestamps tie.
+            # If interrupted, the event remains queued and marking hours is idempotent.
+            before = " AND (created_at,id)<(%s,%s)" if cursor else ""
+            q.execute("""WITH affected AS MATERIALIZED (
+                SELECT user_id,created_at AS at_time,id FROM llm_logs
+                WHERE channel_id=%s AND created_at IS NOT NULL""" + before + """
+                ORDER BY created_at DESC,id DESC LIMIT %s
+            )""" + mark_days + """
+                SELECT at_time,id FROM affected ORDER BY at_time DESC,id DESC OFFSET %s
+            """, (channel, *(cursor or ()), batch_size, batch_size - 1))
+            cursor = q.fetchone()
+            if not cursor:
+                q.execute("DELETE FROM usage_rollup_changes WHERE id=ANY(%s)", (ids,))
+            db.commit()
+            if not cursor:
+                break
+            pages += 1
+            if pages % 10 == 0:
+                consume_changes()
+            time.sleep(.05)
 
 
 def changed_ranges(start, end, covered, unsafe, ready, dirty, hours):
@@ -158,7 +195,11 @@ def rebuild(uid, day, end, covered, unsafe, ready, dirty, hours):
 completed = 0
 for i in range(args.limit):
     if i % 10 == 0:
-        consume_changes()
+        for _ in range(10):
+            if consume_changes() < batch_size:
+                break
+        if i == 0:
+            consume_channels()
     q.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
     q.execute("""SELECT user_id,day,least(day+interval '1 day',date_trunc('hour',localtimestamp)),
                         covered_until,unsafe,keys_ready,dirty,dirty_hours

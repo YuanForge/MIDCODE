@@ -93,8 +93,32 @@ func testLLMWalletHolds(t *testing.T) {
 			t.Fatal("fallback modified funds")
 		}
 	})
-	t.Run("64 concurrent requests cannot spend more than 1000", func(t *testing.T) {
+	t.Run("small lease neither blocks nor funds a wallet hold", func(t *testing.T) {
+		tx := seed(t, 615)
+		tx.Credits = 40000
+		exec(t, "UPDATE users SET balance=50000 WHERE id=615")
+		for _, amount := range []int64{16000, 10169, 13831} {
+			_, err := db.Engine.Insert(&model.BillingQuotaLease{UserID: 615, ReservedCredits: amount, RemainingCredits: amount, Status: "active", ExpiresAt: time.Now().Add(time.Hour)})
+			must(t, err)
+		}
+		requireHold(t, tx, false) // multiple leases cover the exact amount
+		exec(t, "UPDATE billing_quota_leases SET expires_at=now()-interval '1 minute' WHERE user_id=615 AND remaining_credits=13831")
+		expires := number(t, "SELECT sum(extract(epoch from expires_at))::bigint FROM billing_quota_leases WHERE user_id=615")
+		requireHold(t, tx, true)
+		tx.CorrID = "combined-only"
+		tx.Credits = 30000
+		requireHold(t, tx, false) // wallet alone can no longer pay
+		if number(t, "SELECT balance FROM users WHERE id=615") != 10000 ||
+			number(t, "SELECT balance_after FROM billing_transactions WHERE user_id=615") != 36169 ||
+			number(t, "SELECT sum(remaining_credits) FROM billing_quota_leases WHERE user_id=615") != 40000 ||
+			number(t, "SELECT sum(extract(epoch from expires_at))::bigint FROM billing_quota_leases WHERE user_id=615") != expires {
+			t.Fatal("wallet debit changed lease funds, expiry or ledger balance")
+		}
+	})
+	t.Run("64 concurrent requests cannot spend more than 1000 with a residual lease", func(t *testing.T) {
 		tx := seed(t, 103)
+		_, err := db.Engine.Insert(&model.BillingQuotaLease{UserID: 103, ReservedCredits: 1, RemainingCredits: 1, Status: "active", ExpiresAt: time.Now().Add(time.Hour)})
+		must(t, err)
 		exec(t, "UPDATE users SET reward_balance=255 WHERE id=103")
 		start := make(chan struct{})
 		type result struct {
@@ -122,6 +146,7 @@ func testLLMWalletHolds(t *testing.T) {
 			}
 		}
 		if accepted != 40 || number(t, "SELECT balance FROM users WHERE id=103") != 0 ||
+			number(t, "SELECT remaining_credits FROM billing_quota_leases WHERE user_id=103") != 1 ||
 			number(t, "SELECT count(DISTINCT balance_after) FROM billing_transactions WHERE user_id=103") != 40 ||
 			number(t, "SELECT sum(reward_credits) FROM invite_rebates WHERE user_id=103") != 255 ||
 			number(t, "SELECT count(*) FROM billing_post_billing_jobs WHERE user_id=103") != 40 {

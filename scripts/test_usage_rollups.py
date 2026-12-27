@@ -80,6 +80,18 @@ class UsageRollupTest(unittest.TestCase):
         refresh()
         self.assertEqual(row(daily)[:3], (2, 11, 8))
         self.assertNotIn("3", row(daily)[3])
+        # Force a page boundary inside a timestamp. Only the last page of
+        # the channel scan contains the older hour with cache-read tokens.
+        q.execute("""INSERT INTO llm_logs
+                     SELECT n,1,2,'m',5,'log-'||n,'ok','2020-01-01 04:00','{}'
+                     FROM generate_series(10,2010) n""")
+        refresh()
+        self.assertEqual(row(daily)[:3], (2003, 11, 8))
+        q.execute("""UPDATE channels SET protocol='openai';
+                     INSERT INTO billing_transactions VALUES(1,'y','refund',1)""")
+        refresh()
+        self.assertEqual(row(daily)[:3], (2003, 10, 6))
+        self.assertEqual(row("SELECT count(*) FROM usage_rollup_changes"), (0,))
 
 
 if __name__ == "__main__":

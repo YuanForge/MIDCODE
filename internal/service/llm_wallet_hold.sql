@@ -10,21 +10,25 @@ WITH prior AS MATERIALIZED (
     SELECT id FROM api_keys
     WHERE id = $2 AND user_id = $1 AND credit_limit = 0 AND is_active
     FOR SHARE
+), quota AS MATERIALIZED (
+    -- Leave small reservations (including in-flight Redis debits) untouched.
+    -- Prefer the lease path only when the combined leases cover this hold.
+    SELECT COALESCE(SUM(remaining_credits), 0)::bigint AS remaining
+    FROM billing_quota_leases
+    WHERE user_id = $1 AND status = 'active' AND expires_at > NOW()
 ), wallet AS MATERIALIZED (
     SELECT u.id, u.inviter_id, u.rebate_ratio, u.reward_balance,
+           q.remaining,
            LEAST(u.reward_balance, $5::bigint) AS reward,
            COALESCE((SELECT value FROM system_settings WHERE key = 'default_rebate_ratio'), '0') AS default_ratio
-    FROM users u
+    FROM users u CROSS JOIN quota q
     WHERE u.id = $1 AND u.is_active AND u.balance >= $5 AND u.reward_balance >= 0
+      AND q.remaining < $5
       AND EXISTS (SELECT 1 FROM eligible_key)
       AND NOT EXISTS (SELECT 1 FROM prior)
       AND NOT EXISTS (
           SELECT 1 FROM user_model_credits
           WHERE user_id = $1 AND model_name = $3 AND credits > 0
-      )
-      AND NOT EXISTS (
-          SELECT 1 FROM billing_quota_leases
-          WHERE user_id = $1 AND status = 'active' AND remaining_credits > 0
       )
     FOR NO KEY UPDATE OF u
 ), debited AS (
@@ -33,7 +37,7 @@ WITH prior AS MATERIALIZED (
     FROM wallet w
     WHERE u.id = w.id AND u.balance >= $5
       AND (w.rebate_ratio IS NOT NULL OR w.default_ratio ~ '^[0-9]{1,18}([.][0-9]{1,20})?$')
-    RETURNING u.id, u.balance, w.reward,
+    RETURNING u.id, u.balance + w.remaining AS balance, w.reward,
               COALESCE(NULLIF(w.inviter_id, w.id), 0) AS inviter_id,
               COALESCE(w.rebate_ratio, w.default_ratio::double precision) AS ratio
 ), ledger AS (
