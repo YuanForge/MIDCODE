@@ -779,8 +779,10 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 			performance.holdWritten = time.Now()
 		}
 	}
+	// Tie wallet settlement to this attempt. A channel retry reuses the Gin
+	// context but must never settle against the previous (refunded) hold.
+	c.Set(llmWalletHoldKey, walletHeld)
 	if totalHold > 0 {
-		// Both paths use the same settlement and durable refund logic.
 		c.Set("model_credit_routing_key", routingKey)
 		c.Set("model_credit_charged", modelCreditCharged)
 		c.Set("model_credit_general_charged", totalHold-modelCreditCharged)

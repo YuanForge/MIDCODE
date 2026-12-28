@@ -77,42 +77,190 @@ func testLLMWalletHolds(t *testing.T) {
 			t.Fatal("refund did not restore the original wallet exactly once")
 		}
 	})
-	t.Run("limited keys model credits and existing leases are preserved", func(t *testing.T) {
+	t.Run("limited keys and model credits take precedence even with leases", func(t *testing.T) {
 		tx := seed(t, 102)
+		_, err := db.Engine.Insert(&model.BillingQuotaLease{UserID: 102, ReservedCredits: 50, RemainingCredits: 50, Status: "active", ExpiresAt: time.Now().Add(time.Hour)})
+		must(t, err)
 		exec(t, "UPDATE api_keys SET credit_limit=10 WHERE id=102")
 		requireHold(t, tx, false)
 		exec(t, "UPDATE api_keys SET credit_limit=0 WHERE id=102")
-		_, err := db.Engine.Insert(&model.UserModelCredit{UserID: 102, ModelName: route, Credits: 3})
-		must(t, err)
-		requireHold(t, tx, false)
-		exec(t, "UPDATE user_model_credits SET credits=0 WHERE user_id=102")
-		_, err = db.Engine.Insert(&model.BillingQuotaLease{UserID: 102, ReservedCredits: 50, RemainingCredits: 50, Status: "active", ExpiresAt: time.Now().Add(time.Hour)})
+		_, err = db.Engine.Insert(&model.UserModelCredit{UserID: 102, ModelName: route, Credits: 3})
 		must(t, err)
 		requireHold(t, tx, false)
 		if number(t, "SELECT balance FROM users WHERE id=102") != 1000 || number(t, "SELECT count(*) FROM billing_transactions WHERE user_id=102") != 0 {
 			t.Fatal("fallback modified funds")
 		}
+		exec(t, "UPDATE user_model_credits SET credits=0 WHERE user_id=102")
+		requireHold(t, tx, true)
+		if number(t, "SELECT balance_after FROM billing_transactions WHERE user_id=102") != 1025 ||
+			number(t, "SELECT remaining_credits FROM billing_quota_leases WHERE user_id=102") != 50 {
+			t.Fatal("wallet did not preserve the larger lease")
+		}
 	})
-	t.Run("small lease neither blocks nor funds a wallet hold", func(t *testing.T) {
+	t.Run("active leases neither block nor fund a wallet hold", func(t *testing.T) {
 		tx := seed(t, 615)
 		tx.Credits = 40000
-		exec(t, "UPDATE users SET balance=50000 WHERE id=615")
+		exec(t, "UPDATE users SET balance=90000 WHERE id=615")
 		for _, amount := range []int64{16000, 10169, 13831} {
 			_, err := db.Engine.Insert(&model.BillingQuotaLease{UserID: 615, ReservedCredits: amount, RemainingCredits: amount, Status: "active", ExpiresAt: time.Now().Add(time.Hour)})
 			must(t, err)
 		}
-		requireHold(t, tx, false) // multiple leases cover the exact amount
+		requireHold(t, tx, true) // multiple leases cover the exact amount
+		if number(t, "SELECT balance_after FROM billing_transactions WHERE user_id=615") != 90000 {
+			t.Fatal("active leases missing from ledger balance")
+		}
 		exec(t, "UPDATE billing_quota_leases SET expires_at=now()-interval '1 minute' WHERE user_id=615 AND remaining_credits=13831")
+		tx.CorrID = "small-remainder"
 		expires := number(t, "SELECT sum(extract(epoch from expires_at))::bigint FROM billing_quota_leases WHERE user_id=615")
 		requireHold(t, tx, true)
 		tx.CorrID = "combined-only"
 		tx.Credits = 30000
 		requireHold(t, tx, false) // wallet alone can no longer pay
 		if number(t, "SELECT balance FROM users WHERE id=615") != 10000 ||
-			number(t, "SELECT balance_after FROM billing_transactions WHERE user_id=615") != 36169 ||
+			number(t, "SELECT balance_after FROM billing_transactions WHERE user_id=615 AND corr_id='small-remainder'") != 36169 ||
+			number(t, "SELECT count(*) FROM billing_transactions WHERE user_id=615") != 2 ||
 			number(t, "SELECT sum(remaining_credits) FROM billing_quota_leases WHERE user_id=615") != 40000 ||
 			number(t, "SELECT sum(extract(epoch from expires_at))::bigint FROM billing_quota_leases WHERE user_id=615") != expires {
 			t.Fatal("wallet debit changed lease funds, expiry or ledger balance")
+		}
+	})
+	t.Run("in-flight quota debit cannot divert wallet requests", func(t *testing.T) {
+		tx := seed(t, 108)
+		exec(t, "UPDATE users SET balance=2000000 WHERE id=108")
+		// Pause the old path between the Redis debit and its ledger write.
+		const reserved = 60000
+		must(t, billing.Charge(ctx, tx.UserID, reserved))
+		expires := number(t, "SELECT extract(epoch FROM expires_at)::bigint FROM billing_quota_leases WHERE user_id=108")
+		start := make(chan struct{})
+		done := make(chan error, 24)
+		var spent int64
+		for i := range cap(done) {
+			req := tx
+			req.CorrID = fmt.Sprintf("in-flight-%d", i)
+			req.Credits = []int64{8084, 26245, 40000}[i%3]
+			spent += req.Credits
+			go func() {
+				<-start
+				ok, err := TryLLMWalletHold(ctx, req, route)
+				if err == nil && !ok {
+					err = fmt.Errorf("hold %d entered quota path", req.Credits)
+				}
+				done <- err
+			}()
+		}
+		close(start)
+		for range cap(done) {
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+		}
+		if number(t, "SELECT remaining_credits FROM billing_quota_leases WHERE user_id=108") != reserved ||
+			number(t, "SELECT extract(epoch FROM expires_at)::bigint FROM billing_quota_leases WHERE user_id=108") != expires ||
+			cache.Client.Get(ctx, "billing:quota:108").Val() != "0" {
+			t.Fatal("wallet requests interfered with pending quota")
+		}
+		must(t, WriteTx(ctx, tx.UserID, tx.ChannelID, tx.APIKeyID, tx.PoolKeyID, tx.CorrID, "hold", reserved, tx.Cost, 0, nil))
+		if number(t, "SELECT remaining_credits FROM billing_quota_leases WHERE user_id=108") != 0 ||
+			number(t, "SELECT balance FROM users WHERE id=108") != 2000000-reserved-spent ||
+			number(t, "SELECT sum(credits) FROM billing_transactions WHERE user_id=108") != reserved+spent {
+			t.Fatal("pending quota and wallet ledger did not reconcile")
+		}
+	})
+	requireSingleSettle := func(t *testing.T, tx model.BillingTransaction, held int64) {
+		t.Helper()
+		start := make(chan struct{})
+		done := make(chan error, 16)
+		for range cap(done) {
+			go func() {
+				<-start
+				ok, err := TryLLMWalletSettle(ctx, tx, route, held)
+				if !ok && err == nil {
+					err = errors.New("settlement fell back to quota")
+				}
+				done <- err
+			}()
+		}
+		close(start)
+		var accepted int
+		for range cap(done) {
+			if err := <-done; err == nil {
+				accepted++
+			} else if !errors.Is(err, ErrDuplicateBillingTransaction) {
+				t.Error(err)
+			}
+		}
+		if accepted != 1 {
+			t.Fatalf("settlement applied %d times", accepted)
+		}
+	}
+	t.Run("wallet settlement is atomic even on concurrent replay", func(t *testing.T) {
+		tx := seed(t, 109)
+		exec(t, "UPDATE users SET reward_balance=30 WHERE id=109")
+		requireHold(t, tx, true)
+		exec(t, "UPDATE users SET rebate_ratio=0.5 WHERE id=109")
+		exec(t, "UPDATE invite_rebates SET pending=false,paid_credits=1 WHERE user_id=109")
+		tx.Type, tx.Credits, tx.Cost = "settle", 20, 8
+		tx.Metrics = model.JSON{"held": 25, "actual_cost": 45}
+		requireSingleSettle(t, tx, 25)
+		if number(t, "SELECT count(*) FROM users WHERE id=109 AND balance=955 AND reward_balance=0") != 1 ||
+			number(t, "SELECT count(*) FROM billing_transactions WHERE user_id=109 AND type='settle' AND credits=20 AND cost=8 AND balance_after=955 AND metrics->>'atomic_wallet'='true'") != 1 ||
+			number(t, "SELECT count(DISTINCT metrics->>'billing_dedupe_key') FROM billing_transactions WHERE user_id=109") != 2 ||
+			number(t, "SELECT count(*) FROM billing_quota_leases WHERE user_id=109") != 0 ||
+			number(t, "SELECT count(*) FROM invite_rebates WHERE user_id=109 AND ratio=0.12 AND general_credits=45 AND reward_credits=30 AND eligible_credits=15 AND paid_credits=1 AND pending") != 1 ||
+			number(t, "SELECT sum(cost) FROM billing_post_billing_jobs WHERE user_id=109 AND rebate_done") != 20 {
+			t.Fatal("settlement, reward attribution or vendor job mismatch")
+		}
+		for range 2 {
+			must(t, RefundTx(ctx, 109, 20, 109, 42, tx.CorrID, 45, 20, 0, model.JSON{}))
+		}
+		if number(t, "SELECT count(*) FROM users WHERE id=109 AND balance=1000 AND reward_balance=30") != 1 ||
+			number(t, "SELECT count(*) FROM billing_transactions WHERE user_id=109 AND type='refund'") != 1 {
+			t.Fatal("full refund after settlement was not exact")
+		}
+	})
+	t.Run("settlement rechecks eligibility and rolls back failures", func(t *testing.T) {
+		tx := seed(t, 110)
+		requireHold(t, tx, true)
+		tx.Type, tx.Credits, tx.Cost = "settle", 15, 4
+		check := func(held int64, wantErr bool) {
+			t.Helper()
+			if ok, err := TryLLMWalletSettle(ctx, tx, route, held); ok || (err != nil) != wantErr {
+				t.Fatalf("settle applied=%t err=%v wantErr=%t", ok, err, wantErr)
+			}
+		}
+		check(26, true)
+		exec(t, "UPDATE api_keys SET credit_limit=100 WHERE id=110")
+		check(25, false)
+		exec(t, "UPDATE api_keys SET credit_limit=0 WHERE id=110")
+		_, err := db.Engine.Insert(&model.UserModelCredit{UserID: 110, ModelName: route, Credits: 15})
+		must(t, err)
+		check(25, false)
+		exec(t, "UPDATE user_model_credits SET credits=0 WHERE user_id=110")
+		tx.Credits = 1000
+		check(25, false)
+		tx.Credits = 15
+		exec(t, "ALTER TABLE billing_post_billing_jobs ADD CONSTRAINT fail_settle_job CHECK(user_id<>110 OR cost<>4)")
+		defer exec(t, "ALTER TABLE billing_post_billing_jobs DROP CONSTRAINT fail_settle_job")
+		check(25, true)
+		if number(t, "SELECT balance FROM users WHERE id=110") != 975 ||
+			number(t, "SELECT count(*) FROM billing_transactions WHERE user_id=110") != 1 ||
+			number(t, "SELECT general_credits FROM invite_rebates WHERE user_id=110") != 25 {
+			t.Fatal("rejected settlement modified accounting")
+		}
+		must(t, RefundTx(ctx, 110, 20, 110, 42, tx.CorrID, 25, 12, 0, model.JSON{}))
+		tx.Cost = 0
+		check(25, true) // previously refunded hold
+		exec(t, "UPDATE api_keys SET credit_limit=100 WHERE id=110")
+		check(25, true) // a changed key must not allow a second charge via quota
+	})
+	t.Run("last wallet credits cannot be settled twice or diverted to quota", func(t *testing.T) {
+		tx := seed(t, 111)
+		requireHold(t, tx, true)
+		tx.Type, tx.Credits = "settle", 975
+		requireSingleSettle(t, tx, 25)
+		if number(t, "SELECT balance FROM users WHERE id=111") != 0 ||
+			number(t, "SELECT sum(credits) FROM billing_transactions WHERE user_id=111") != 1000 {
+			t.Fatal("last wallet credits did not reconcile")
 		}
 	})
 	t.Run("64 concurrent requests cannot spend more than 1000 with a residual lease", func(t *testing.T) {

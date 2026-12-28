@@ -17,6 +17,7 @@ import (
 )
 
 const llmBillingTimeout = 30 * time.Second
+const llmWalletHoldKey = "llm_wallet_held"
 
 func newLLMBillingContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), llmBillingTimeout)
@@ -175,93 +176,28 @@ func llmSettle(c *gin.Context, ch *model.Channel, reqData, usageData map[string]
 		enqueueLLMLogPatch(corrID, []string{"status", "usage", "error_msg"}, model.LLMLog{Status: "error", Usage: model.JSON(usageData), ErrorMsg: "billing settlement: " + settleErr.Error()})
 		return
 	}
-	if settleErr == nil {
-		inputFromResponse, _ := ch.BillingConfig["input_from_response"].(bool)
-		if !inputFromResponse {
-			// 分离结算：预扣已扣除估算输入费用，此处结算差额（输出 + 缓存折扣调整）。
-			// delta = actualCost - totalHold
-			//   > 0：实际费用超出预扣（有输出/补扣），需再扣差额
-			//   < 0：实际费用低于预扣（高缓存命中率导致输入成本降低），需退还差额
-			//   = 0：刚好持平，无需操作
-			outputCost := actualCost - totalHold
-			outputUpstreamCost := actualUpstreamCost - upstreamCostHold
-			if outputCost < 0 {
-				// 实际费用低于预扣：退还多扣部分（常见于 Prompt Cache 命中率较高的场景）
-				refundAmt := -outputCost
-				refunded, mcRefunded := llmRefundCredits(c, userID, refundAmt)
-				upstreamRefund := int64(0)
-				if outputUpstreamCost < 0 {
-					upstreamRefund = -outputUpstreamCost
-				}
-				recordLLMRefundTx(ctx, c, userID, channelID, apiKeyIDVal, poolKeyIDVal, corrID, refunded, scaleRefundCost(upstreamRefund, refunded, refundAmt), mcRefunded, model.JSON{
-					"actual_cost": actualCost,
-					"held":        totalHold,
-					"usage":       usageData,
-					"reason":      "cache_discount",
-				})
-			} else {
-				mcCharged := int64(0)
-				generalCharged := int64(0)
-				var chargeErr error
-				if outputCost > 0 {
-					mcCharged, generalCharged, chargeErr = llmChargeExtra(c, userID, outputCost)
-				}
-				charged := mcCharged + generalCharged
-				upstreamSettle := outputUpstreamCost
-				if upstreamSettle < 0 {
-					upstreamSettle = 0
-				}
-				metrics := model.JSON{
-					"actual_cost": actualCost,
-					"held":        totalHold,
-					"usage":       usageData,
-				}
-				if chargeErr != nil || charged < outputCost {
-					metrics["partial"] = true
-					metrics["charge_error"] = fmt.Sprint(chargeErr)
-					metrics["attempted_cost"] = outputCost
-				}
-				recordLLMChargeTx(ctx, c, userID, channelID, apiKeyIDVal, poolKeyIDVal, corrID, "settle", charged, upstreamSettle, mcCharged, metrics)
-			}
-		} else {
-			// input_from_response=true 或非 token 类型：预扣为估算，结算修正差额。
-			// 预扣已从 DB 扣除 totalHold，此处补充差额使总扣款等于实际费用。
-			delta := totalHold - actualCost
-			if delta > 0 {
-				// 实际费用低于预估：退还多扣部分
-				refunded, mcRefunded := llmRefundCredits(c, userID, delta)
-				upstreamDelta := upstreamCostHold - actualUpstreamCost
-				if upstreamDelta < 0 {
-					upstreamDelta = 0
-				}
-				recordLLMRefundTx(ctx, c, userID, channelID, apiKeyIDVal, poolKeyIDVal, corrID, refunded, scaleRefundCost(upstreamDelta, refunded, delta), mcRefunded, model.JSON{
-					"actual_cost": actualCost,
-					"held":        totalHold,
-					"usage":       usageData,
-				})
-			} else if delta < 0 {
-				// 实际费用高于预估：补扣差额
-				extraCost := -delta
-				mcCharged, generalCharged, chargeErr := llmChargeExtra(c, userID, extraCost)
-				charged := mcCharged + generalCharged
-				upstreamExtra := actualUpstreamCost - upstreamCostHold
-				if upstreamExtra < 0 {
-					upstreamExtra = 0
-				}
-				metrics := model.JSON{
-					"actual_cost": actualCost,
-					"held":        totalHold,
-					"usage":       usageData,
-				}
-				if chargeErr != nil || charged < extraCost {
-					metrics["partial"] = true
-					metrics["charge_error"] = fmt.Sprint(chargeErr)
-					metrics["attempted_cost"] = extraCost
-				}
-				if charged > 0 {
-					recordLLMChargeTx(ctx, c, userID, channelID, apiKeyIDVal, poolKeyIDVal, corrID, "settle", charged, upstreamExtra, mcCharged, metrics)
-				}
-			}
+	delta := actualCost - totalHold
+	metrics := model.JSON{"actual_cost": actualCost, "held": totalHold, "usage": usageData}
+	if delta < 0 {
+		if inputFromResponse, _ := ch.BillingConfig["input_from_response"].(bool); !inputFromResponse {
+			metrics["reason"] = "cache_discount"
+		}
+		refunded, mcRefunded := llmRefundCredits(c, userID, -delta)
+		upstreamRefund := max(int64(0), upstreamCostHold-actualUpstreamCost)
+		recordLLMRefundTx(ctx, c, userID, channelID, apiKeyIDVal, poolKeyIDVal, corrID,
+			refunded, scaleRefundCost(upstreamRefund, refunded, -delta), mcRefunded, metrics)
+	} else if delta > 0 {
+		tx := model.BillingTransaction{
+			UserID: userID, ChannelID: channelID, APIKeyID: apiKeyIDVal, PoolKeyID: poolKeyIDVal,
+			CorrID: corrID, Type: "settle", Credits: delta,
+			Cost: max(int64(0), actualUpstreamCost-upstreamCostHold), Metrics: metrics,
+		}
+		if err := settleLLMTokenDelta(ctx, c, tx, totalHold); err != nil {
+			log.Printf("[llm-billing] settlement failed user_id=%d corr_id=%s err=%v", userID, corrID, err)
+			enqueueLLMLogPatch(corrID, []string{"status", "usage", "error_msg"}, model.LLMLog{
+				Status: "error", Usage: model.JSON(usageData), ErrorMsg: "billing settlement failed; check ledger",
+			})
+			return
 		}
 	}
 	cfg := billing.EffectivePricingConfigForTier(billing.ChannelContextConfig(ch), userGroup, billingTier)
@@ -279,10 +215,36 @@ func llmSettle(c *gin.Context, ch *model.Channel, reqData, usageData map[string]
 	})
 }
 
-// llmRefundAndAbort 退款并终止请求（上游失败时调用）。
-// corrID 不为空时同步更新 LLMLog 的错误状态。
-// llmRefundCredits 按优先级退款：优先退回通用余额，再退专属模型积分（与扣款顺序相反）。
-// 调用时自动更新 gin context 中记录的已扣款数量，保证多次退款不会重复退回。
+// The key, model credit and free balance may change while streaming.
+// Only a confirmed wallet hold can take the direct settlement path.
+func settleLLMTokenDelta(ctx context.Context, c *gin.Context, tx model.BillingTransaction, held int64) error {
+	if c.GetBool(llmWalletHoldKey) && held > 0 {
+		applied, err := service.TryLLMWalletSettle(ctx, tx, getLLMRoutingKey(c), held)
+		if errors.Is(err, service.ErrDuplicateBillingTransaction) {
+			return nil
+		}
+		if err != nil {
+			// An uncertain commit must never be followed by a second debit.
+			return err
+		}
+		if applied {
+			adjustContextCounter(c, "model_credit_general_charged", tx.Credits)
+			return nil
+		}
+	}
+	// Keep the quota path's partial-charge and upstream status semantics.
+	mc, general, err := llmChargeExtra(c, tx.UserID, tx.Credits)
+	charged := mc + general
+	if err != nil || charged < tx.Credits {
+		log.Printf("[llm-billing] incomplete supplement user_id=%d corr_id=%s charged=%d attempted=%d err=%v", tx.UserID, tx.CorrID, charged, tx.Credits, err)
+		tx.Metrics["partial"] = true
+		tx.Metrics["charge_error"] = fmt.Sprint(err)
+		tx.Metrics["attempted_cost"] = tx.Credits
+	}
+	recordLLMChargeTx(ctx, c, tx.UserID, tx.ChannelID, tx.APIKeyID, tx.PoolKeyID,
+		tx.CorrID, "settle", charged, tx.Cost, mc, tx.Metrics)
+	return nil
+}
 
 // llmChargeExtra 结算补扣：优先消耗专属模型积分，不足部分再扣通用余额。
 // 同步更新 gin context 中记录的已扣款数量，保证后续退款计算正确。

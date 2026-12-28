@@ -24,7 +24,8 @@ import (
 
 // Use a private schema and independent Redis so the real route, hold, refund,
 // key limit and journal are exercised together without touching a user wallet.
-func TestAlphaSearchLedger(t *testing.T) {
+func newLLMLedgerTestDB(t *testing.T) *xorm.Engine {
+	t.Helper()
 	dsn := strings.TrimSpace(os.Getenv("FANAPI_TEST_DATABASE_URL"))
 	if dsn == "" {
 		t.Skip("FANAPI_TEST_DATABASE_URL is not set")
@@ -37,11 +38,11 @@ func TestAlphaSearchLedger(t *testing.T) {
 	}
 	admin, err := xorm.NewEngine("postgres", dsn)
 	must(err)
-	defer admin.Close()
-	schema := fmt.Sprintf("search_test_%d", time.Now().UnixNano())
+	t.Cleanup(func() { admin.Close() })
+	schema := fmt.Sprintf("llm_test_%d", time.Now().UnixNano())
 	_, err = admin.Exec("CREATE SCHEMA " + schema)
 	must(err)
-	defer admin.Exec("DROP SCHEMA " + schema + " CASCADE")
+	t.Cleanup(func() { admin.Exec("DROP SCHEMA " + schema + " CASCADE") })
 	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
 		u, err := url.Parse(dsn)
 		must(err)
@@ -54,15 +55,15 @@ func TestAlphaSearchLedger(t *testing.T) {
 	}
 	engine, err := xorm.NewEngine("postgres", dsn)
 	must(err)
-	defer engine.Close()
+	t.Cleanup(func() { engine.Close() })
 	engine.SetSchema(schema)
 	oldEngine, oldCache, oldTransport := db.Engine, cache.Client, http.DefaultTransport
 	db.Engine = engine
 	cache.Client = redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr(), MaxRetries: -1})
-	defer func() {
+	t.Cleanup(func() {
 		cache.Client.Close()
 		db.Engine, cache.Client, http.DefaultTransport = oldEngine, oldCache, oldTransport
-	}()
+	})
 	must(engine.Sync2(new(model.User), new(model.UserModelCredit), new(model.BillingTransaction), new(model.BillingRefundJob),
 		new(model.BillingQuotaLease), new(model.InviteRebate), new(model.SystemSetting), new(model.BillingPostBillingJob),
 		new(model.BalanceSyncJob), new(model.LLMLog), new(model.Task), new(model.APIKey), new(model.APIKeyModelGroup),
@@ -71,6 +72,17 @@ func TestAlphaSearchLedger(t *testing.T) {
 		`CREATE UNIQUE INDEX refund_ledger_dedupe ON billing_transactions((metrics->>'refund_dedupe_key')) WHERE type='refund'`} {
 		_, err = engine.Exec(q)
 		must(err)
+	}
+	return engine
+}
+
+func TestAlphaSearchLedger(t *testing.T) {
+	engine := newLLMLedgerTestDB(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	var calls, rotations atomic.Int64
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -115,7 +127,7 @@ func TestAlphaSearchLedger(t *testing.T) {
 		&model.Channel{ID: id, Name: "search", Model: "actual", ModelProviderID: id, Type: "llm", Protocol: "responses", BaseURL: srv.URL + "/v1", Method: "POST",
 			KeyPoolID: id, IsActive: true, BillingType: "token", BillingConfig: model.JSON{"alpha_search_cost_per_call": 3000, "pricing_groups": map[string]any{"VIP": map[string]any{"price_per_call": 1}}}},
 	} {
-		_, err = engine.Insert(row)
+		_, err := engine.Insert(row)
 		must(err)
 	}
 	for _, feature := range []string{"standalone", "error", "empty", "invalid", "rotate", "exhaust", "success"} {
