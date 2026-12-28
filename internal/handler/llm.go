@@ -717,9 +717,10 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 		if performance.attempts == 0 {
 			performance.holdStarted = time.Now()
 		}
-		// Standalone search has a fixed one-call hold and no token settlement.
-		walletEligible := (ch.BillingType == "token" && !isOpenAIImageRoute(route)) ||
-			(isAlphaSearch && ch.BillingType == "count")
+		// Count pricing has one final price per call, including search and
+		// fixed-price images. Per-image pricing can still require an adjustment.
+		walletEligible := ch.BillingType == "count" ||
+			(ch.BillingType == "token" && !isOpenAIImageRoute(route))
 		if os.Getenv("MIDCODE_ATOMIC_LLM_HOLD") == "1" && walletEligible {
 			var holdErr error
 			walletHeld, holdErr = service.TryLLMWalletHold(c.Request.Context(), model.BillingTransaction{
