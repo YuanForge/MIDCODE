@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { lazy, Suspense, useEffect, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useSyncExternalStore } from 'react'
 import { RouterProvider } from 'react-router-dom'
 import { Toaster } from 'sonner'
 
@@ -9,6 +9,13 @@ import { SessionGate } from '@/components/shared/SessionGate'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { SiteSettingsProvider, useSiteSettings } from '@/hooks/use-site-settings'
 import { finishCaptcha, getCaptchaRequest, subscribeCaptcha } from '@/lib/auth/captcha'
+import {
+  getMaintenanceTriggered,
+  isMaintenancePath,
+  subscribeMaintenanceMode,
+  triggerMaintenanceRedirect,
+} from '@/lib/maintenance'
+import { ServiceMaintenancePage } from '@/pages/public/ServiceMaintenancePage'
 
 const CaptchaDialog = lazy(() => import('@/components/shared/CaptchaDialog').then(m => ({ default: m.CaptchaDialog })))
 
@@ -27,10 +34,31 @@ function CaptchaHost() {
 }
 
 function SiteSettingsGate({ children }: { children: ReactNode }) {
-  const { status, retry } = useSiteSettings()
+  const { status, recheck } = useSiteSettings()
+  const maintenanceTriggered = useSyncExternalStore(
+    subscribeMaintenanceMode,
+    getMaintenanceTriggered,
+    () => false,
+  )
+  const onMaintenanceUrl = typeof window !== 'undefined' && isMaintenancePath(window.location.pathname)
 
-  if (status === 'loading') return <SiteLoadingScreen />
-  if (status === 'error') return <SiteLoadingScreen error onRetry={retry} />
+  useLayoutEffect(() => {
+    if (status === 'error') {
+      triggerMaintenanceRedirect()
+    }
+  }, [status])
+
+  async function handleRecovered(targetPath: string) {
+    await router.navigate(targetPath, { replace: true })
+  }
+
+  if (status === 'error' || maintenanceTriggered) {
+    return <ServiceMaintenancePage onRecheck={recheck} onRecovered={handleRecovered} />
+  }
+  if (status === 'loading') {
+    if (onMaintenanceUrl) return <ServiceMaintenancePage onRecheck={recheck} onRecovered={handleRecovered} />
+    return <SiteLoadingScreen />
+  }
   return children
 }
 

@@ -46,6 +46,7 @@ type SiteSettingsContextValue = {
   status: 'loading' | 'ready' | 'error'
   loaded: boolean
   retry: () => void
+  recheck: () => Promise<boolean>
   updateThemeColor: (themeColor: string) => void
 }
 
@@ -136,6 +137,18 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     sharedSettingsRequest = null
     setRequestVersion((version) => version + 1)
   }, [])
+  const recheck = useCallback(async () => {
+    sharedSettingsRequest = null
+    try {
+      const response = await requestSiteSettings()
+      setSettings(parseSettings(response))
+      setStatus('ready')
+      return true
+    } catch {
+      setStatus('error')
+      return false
+    }
+  }, [])
   const updateThemeColor = useCallback((themeColor: string) => {
     setSettings((current) => ({ ...current, themeColor }))
   }, [])
@@ -163,7 +176,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const selector = 'meta[name="description"]'
     if (status === 'loading') document.title = '加载中'
-    if (status === 'error') document.title = '站点配置加载失败'
+    if (status === 'error') document.title = `服务维护中 · ${settings.siteName}`
     if (status !== 'ready') {
       document.head.querySelector(selector)?.remove()
       return
@@ -195,8 +208,9 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     status,
     loaded: status === 'ready',
     retry,
+    recheck,
     updateThemeColor,
-  }), [retry, settings, status, updateThemeColor])
+  }), [recheck, retry, settings, status, updateThemeColor])
 
   return createElement(SiteSettingsContext.Provider, { value }, children)
 }

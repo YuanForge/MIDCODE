@@ -31,16 +31,27 @@ var (
 
 func Init(cfg *config.NATSConfig) error {
 	mqCfg = normalizeRuntimeConfig(cfg)
-	var err error
-	Conn, err = nats.Connect(mqCfg.URL)
+	conn, err := nats.Connect(mqCfg.URL)
 	if err != nil {
 		return fmt.Errorf("nats connect: %w", err)
 	}
-	JS, err = Conn.JetStream()
+	js, err := conn.JetStream()
 	if err != nil {
+		conn.Close()
 		return fmt.Errorf("jetstream context: %w", err)
 	}
+	Conn = conn
+	JS = js
 	return nil
+}
+
+// Close closes and clears the global NATS connection if initialized.
+func Close() {
+	if Conn != nil {
+		Conn.Close()
+		Conn = nil
+	}
+	JS = nil
 }
 
 type natsRuntimeConfig struct {

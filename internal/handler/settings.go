@@ -111,9 +111,19 @@ func UpdateSettings(c *gin.Context) {
 
 // GetPublicSettings returns only the public-facing settings (no admin required).
 func GetPublicSettings(c *gin.Context) {
+	if db.Engine == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{
+			"error": "系统维护中，服务暂时不可用，请加入 QQ 群 767281836 获取最新通知",
+			"code":  "SERVICE_UNAVAILABLE",
+		})
+		return
+	}
 	var settings []model.SystemSetting
 	if err := db.Engine.Find(&settings); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取配置失败，请稍后重试"})
+		c.JSON(http.StatusServiceUnavailable, gin.H{
+			"error": "系统维护中，服务暂时不可用，请加入 QQ 群 767281836 获取最新通知",
+			"code":  "SERVICE_UNAVAILABLE",
+		})
 		return
 	}
 	result := make(map[string]string)

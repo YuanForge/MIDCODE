@@ -5,6 +5,7 @@ import type { AxiosRequestConfig } from 'axios'
 
 import { clearRoleToken, getRoleToken } from '@/lib/auth/storage'
 import { freshUserToken, invalidateSession } from '@/lib/auth/session'
+import { probeAndRedirectIfServiceDown } from '@/lib/maintenance'
 
 type Role = 'user' | 'admin' | 'vendor' | 'reseller'
 
@@ -63,6 +64,8 @@ export function createHttpClient(role?: Role): HttpClient {
           window.location.href = loginPath
         }
       }
+
+      probeAndRedirectIfServiceDown(error)
 
       return Promise.reject(error)
     }

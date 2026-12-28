@@ -51,12 +51,12 @@ test('keeps routes hidden until themed settings are ready on mobile', async ({ p
   expect(readyWidth.scroll).toBeLessThanOrEqual(readyWidth.client)
 })
 
-test('shows a retry state and enters the app after settings recover', async ({ page }) => {
+test('redirects to the maintenance page on settings failure and returns after recovery', async ({ page }) => {
   let attempts = 0
   await page.route('**/api/public/settings', async (route) => {
     attempts += 1
     if (attempts === 1) {
-      await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' })
+      await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable","code":"SERVICE_UNAVAILABLE"}' })
       return
     }
     await route.fulfill({
@@ -68,11 +68,14 @@ test('shows a retry state and enters the app after settings recover', async ({ p
 
   await page.goto('/login')
 
-  await expect(page.getByRole('alert')).toContainText('站点配置加载失败')
+  await expect(page).toHaveURL(/\/maintenance\?from=%2Flogin$/)
+  await expect(page.getByRole('alert')).toContainText('服务暂时不可用')
+  await expect(page.getByText('767281836').first()).toBeVisible()
   await expect(page.getByRole('heading', { level: 1, name: '登录用户端' })).toHaveCount(0)
 
-  await page.getByRole('button', { name: '重新加载' }).click()
+  await page.getByRole('button', { name: '重新检测并进入' }).click()
 
+  await expect(page).toHaveURL(/\/login$/)
   await expect(page.getByRole('heading', { level: 1, name: '登录用户端' })).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('data-brand-theme', '#0f766e')
   expect(attempts).toBe(2)

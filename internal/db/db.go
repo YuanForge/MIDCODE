@@ -20,6 +20,14 @@ import (
 
 var Engine *xorm.Engine
 
+// Close closes and clears the global database engine if initialized.
+func Close() {
+	if Engine != nil {
+		_ = Engine.Close()
+		Engine = nil
+	}
+}
+
 // Init connects to the database. Pass migrate=true only in the server process
 // to run schema migrations (Sync2). Worker processes pass migrate=false.
 func Init(cfg *config.DBConfig, migrate bool) error {
@@ -28,15 +36,16 @@ func Init(cfg *config.DBConfig, migrate bool) error {
 		cfg.Host, cfg.Port, cfg.User, cfg.Password, cfg.DBName, cfg.SSLMode,
 	)
 
-	var err error
-	Engine, err = xorm.NewEngine("postgres", dsn)
+	engine, err := xorm.NewEngine("postgres", dsn)
 	if err != nil {
 		return err
 	}
 
-	if err = Engine.Ping(); err != nil {
+	if err = engine.Ping(); err != nil {
+		_ = engine.Close()
 		return err
 	}
+	Engine = engine
 
 	// 连接池调优（生产环境建议显式配置）
 	if cfg.MaxOpenConns > 0 {

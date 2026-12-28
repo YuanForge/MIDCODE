@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/png" href="/midcode-icon.png" />
+    <title>服务维护中 · MidCode</title>
+    <script>
+      try {
+        if (window.localStorage.getItem('dark_mode') === 'true') {
+          document.documentElement.classList.add('dark')
+        }
+      } catch (e) {}
+    </script>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f3f4f6;
+        --fg: #101418;
+        --card: #ffffff;
+        --muted: #e9ebef;
+        --muted-fg: #525b66;
+        --border: #e1e4e8;
+        --primary: #4a5be7;
+        --primary-hover: #4454d5;
+        --primary-fg: #ffffff;
+        --warning: #94590a;
+        --warning-bg: rgb(148 89 10 / 0.1);
+        --warning-border: rgb(148 89 10 / 0.3);
+        --success: #0a7a4f;
+        --destructive: #c8372d;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root:not(.light) {
+          --bg: #0a0c0f;
+          --fg: #dde3ea;
+          --card: #0f1216;
+          --muted: #161a20;
+          --muted-fg: #9aa4b0;
+          --border: #1c2128;
+          --primary: #7c86ff;
+          --primary-hover: #8690ff;
+          --primary-fg: #0a0c0f;
+          --warning: #e8b04b;
+          --warning-bg: rgb(232 176 75 / 0.12);
+          --warning-border: rgb(232 176 75 / 0.32);
+          --success: #3ddc97;
+          --destructive: #ff6b6b;
+        }
+      }
+
+      html.dark {
+        color-scheme: dark;
+        --bg: #0a0c0f;
+        --fg: #dde3ea;
+        --card: #0f1216;
+        --muted: #161a20;
+        --muted-fg: #9aa4b0;
+        --border: #1c2128;
+        --primary: #7c86ff;
+        --primary-hover: #8690ff;
+        --primary-fg: #0a0c0f;
+        --warning: #e8b04b;
+        --warning-bg: rgb(232 176 75 / 0.12);
+        --warning-border: rgb(232 176 75 / 0.32);
+        --success: #3ddc97;
+        --destructive: #ff6b6b;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100svh;
+        min-width: 320px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 40px 16px;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans SC', system-ui, sans-serif;
+        font-size: 15px;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      main {
+        width: 100%;
+        max-width: 448px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--card);
+        padding: 28px;
+      }
+
+      .head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding-bottom: 16px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 14px;
+        font-weight: 600;
+      }
+
+      .brand img {
+        width: 24px;
+        height: 24px;
+        border-radius: 6px;
+        object-fit: contain;
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 2px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--warning-border);
+        background: var(--warning-bg);
+        color: var(--warning);
+        font-size: 12px;
+        font-weight: 500;
+      }
+
+      h1 {
+        margin: 24px 0 0;
+        font-size: 20px;
+        line-height: 28px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+
+      .desc {
+        margin: 10px 0 0;
+        font-size: 14px;
+        line-height: 24px;
+        color: var(--muted-fg);
+      }
+
+      .qq-box {
+        margin-top: 24px;
+        padding: 16px;
+        border-radius: 12px;
+        border: 1px solid var(--border);
+        background: var(--muted);
+      }
+
+      .qq-label {
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--muted-fg);
+      }
+
+      .qq-row {
+        margin-top: 12px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .qq-num {
+        margin: 0;
+        font-family: ui-monospace, 'SF Mono', Consolas, monospace;
+        font-size: 24px;
+        line-height: 1;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        font-variant-numeric: tabular-nums;
+        user-select: all;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: 40px;
+        padding: 0 16px;
+        border-radius: 8px;
+        font-size: 14px;
+        font-weight: 500;
+        font-family: inherit;
+        cursor: pointer;
+        transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+      }
+
+      .btn:focus-visible {
+        outline: 2px solid var(--primary);
+        outline-offset: 2px;
+      }
+
+      .btn-copy {
+        min-width: 104px;
+        border: 1px solid var(--border);
+        background: var(--card);
+        color: var(--fg);
+      }
+
+      .btn-copy[data-copied] {
+        color: var(--success);
+        border-color: var(--success);
+      }
+
+      .btn-primary {
+        width: 100%;
+        margin-top: 24px;
+        border: 1px solid transparent;
+        background: var(--primary);
+        color: var(--primary-fg);
+      }
+
+      .btn-primary:hover:not(:disabled) {
+        background: var(--primary-hover);
+      }
+
+      .btn-primary:disabled {
+        opacity: 0.65;
+        cursor: wait;
+      }
+
+      .qq-tip {
+        margin: 12px 0 0;
+        font-size: 12px;
+        line-height: 20px;
+        color: var(--muted-fg);
+      }
+
+      .status-line {
+        margin: 8px 0 0;
+        min-height: 18px;
+        font-size: 12px;
+        line-height: 18px;
+        color: var(--success);
+        opacity: 0;
+        transition: opacity 150ms ease;
+      }
+
+      .status-line.visible {
+        opacity: 1;
+      }
+
+      .status-line.error {
+        color: var(--destructive);
+      }
+
+      .recheck-msg {
+        margin: 12px 0 0;
+        min-height: 20px;
+        text-align: center;
+        font-size: 12px;
+        line-height: 20px;
+        color: var(--muted-fg);
+      }
+    </style>
+  </head>
+  <body>
+    <main aria-labelledby="maintenance-title">
+      <div class="head">
+        <span class="brand">
+          <img src="/midcode-icon.png" alt="" onerror="this.hidden=true" />
+          <span id="site-name">MidCode</span>
+        </span>
+        <span class="badge">服务维护中</span>
+      </div>
+
+      <div role="alert">
+        <h1 id="maintenance-title">服务暂时不可用</h1>
+        <p class="desc">
+          当前数据库服务器连接异常，我们正在紧急排查和恢复中。最新恢复进展及临时公告将第一时间在官方 QQ 群同步，请进群关注。
+        </p>
+      </div>
+
+      <div class="qq-box">
+        <div class="qq-label">官方通知 QQ 群</div>
+        <div class="qq-row">
+          <p id="qq-group" class="qq-num">767281836</p>
+          <button type="button" id="copy-btn" class="btn btn-copy">复制群号</button>
+        </div>
+        <p class="qq-tip">
+          打开 QQ 搜索群号 <strong>767281836</strong> 加入交流群，服务恢复后将在群内第一时间通知。
+        </p>
+        <p id="copy-status" class="status-line" role="status" aria-live="polite"></p>
+      </div>
+
+      <button type="button" id="recheck-btn" class="btn btn-primary">重新检测并进入</button>
+      <p id="recheck-status" class="recheck-msg" role="status" aria-live="polite"></p>
+    </main>
+
+    <script src="/env.js"></script>
+    <script>
+      ;(function () {
+        var QQ_GROUP = '767281836'
+        var env = window.__FANAPI_ENV__ || {}
+        var siteName = String(env.site_name || '').trim() || 'MidCode'
+        document.getElementById('site-name').textContent = siteName
+        document.title = '服务维护中 · ' + siteName
+
+        var copyBtn = document.getElementById('copy-btn')
+        var copyStatus = document.getElementById('copy-status')
+        var recheckBtn = document.getElementById('recheck-btn')
+        var recheckStatus = document.getElementById('recheck-status')
+        var copyTimer = null
+        var lastMessage = ''
+
+        function legacyCopy(text) {
+          var prev = document.activeElement
+          var field = document.createElement('textarea')
+          field.value = text
+          field.setAttribute('readonly', '')
+          field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0'
+          document.body.appendChild(field)
+          field.select()
+          try {
+            return document.execCommand('copy')
+          } finally {
+            field.remove()
+            if (prev && prev.focus) prev.focus({ preventScroll: true })
+          }
+        }
+
+        function showCopyFeedback(ok) {
+          clearTimeout(copyTimer)
+          var msg = ok ? '已复制 QQ 群号 ' + QQ_GROUP : '复制失败，请手动选中群号复制'
+          if (msg === lastMessage) msg += '\u00A0'
+          lastMessage = msg
+          if (ok) {
+            copyBtn.setAttribute('data-copied', '')
+            copyBtn.textContent = '已复制'
+            copyStatus.classList.remove('error')
+          } else {
+            copyBtn.removeAttribute('data-copied')
+            copyBtn.textContent = '复制群号'
+            copyStatus.classList.add('error')
+          }
+          copyStatus.textContent = ''
+          copyStatus.classList.add('visible')
+          requestAnimationFrame(function () {
+            copyStatus.textContent = msg
+          })
+          copyTimer = setTimeout(function () {
+            copyBtn.removeAttribute('data-copied')
+            copyBtn.textContent = '复制群号'
+            copyStatus.textContent = ''
+            copyStatus.classList.remove('visible', 'error')
+          }, 2400)
+        }
+
+        copyBtn.addEventListener('click', function () {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(QQ_GROUP).then(
+              function () { showCopyFeedback(true) },
+              function () { showCopyFeedback(legacyCopy(QQ_GROUP)) }
+            )
+          } else {
+            showCopyFeedback(legacyCopy(QQ_GROUP))
+          }
+        })
+
+        function safeReturnPath() {
+          var params = new URLSearchParams(window.location.search)
+          var from = (params.get('from') || '').trim()
+          if (!from.startsWith('/') || from.startsWith('//')) return '/'
+          var pathOnly = from.split(/[?#]/)[0]
+          if (pathOnly === '/maintenance' || pathOnly === '/maintenance.html') return '/'
+          return from
+        }
+
+        recheckBtn.addEventListener('click', function () {
+          recheckBtn.disabled = true
+          recheckBtn.textContent = '正在检测服务状态…'
+          recheckStatus.textContent = ''
+          fetch('/api/public/settings', { cache: 'no-store', headers: { Accept: 'application/json' } })
+            .then(function (res) {
+              if (res.ok) {
+                window.location.replace(safeReturnPath())
+                return
+              }
+              throw new Error('unavailable')
+            })
+            .catch(function () {
+              var now = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+              recheckStatus.textContent = now + ' 检测：服务暂未恢复，请稍后重试或前往 QQ 群 ' + QQ_GROUP + ' 查看最新通知。'
+              recheckBtn.disabled = false
+              recheckBtn.textContent = '重新检测并进入'
+            })
+        })
+      })()
+    </script>
+  </body>
+</html>

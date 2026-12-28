@@ -4,6 +4,7 @@ import { createBrowserRouter, Navigate, Outlet } from 'react-router-dom'
 
 import { i18n, supportedLanguages, type AppLanguage } from '@/i18n'
 import { getRoleToken } from '@/lib/auth/storage'
+import { ServiceMaintenancePage } from '@/pages/public/ServiceMaintenancePage'
 
 const AuthLayout = lazy(() => import('@/layouts/AuthLayout').then((m) => ({ default: m.AuthLayout })))
 const UserLayout = lazy(() => import('@/layouts/UserLayout').then((m) => ({ default: m.UserLayout })))
@@ -135,6 +136,7 @@ const AdminBotKeysPage = lazy(() => import('@/pages/admin/AdminBotKeysPage').the
 
 export const router = createBrowserRouter([
   { path: '/', element: renderLazy(<PublicHomePage />), errorElement: renderLazy(<AppErrorPage />) },
+  { path: '/maintenance', element: <ServiceMaintenancePage />, errorElement: renderLazy(<AppErrorPage />) },
   ...localizedHomeRoutes,
   {
     element: <PublicOnly role="user" redirectTo="/dashboard" />,
