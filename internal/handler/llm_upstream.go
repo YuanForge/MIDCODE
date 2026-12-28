@@ -158,9 +158,16 @@ func sendMeasuredLLMRequest(c *gin.Context, ch *model.Channel, reqData map[strin
 		}
 	}
 
+	isolated := isolatePoolUpload(httpClient, upReq)
 	resp, err := performance.do(httpClient, upReq, len(body))
-	if err == nil && performance != nil && channelProtocol == protocolResponses && !ch.PassthroughBody {
-		performance.recordPoolTiming(upReq, resp, reqData, len(body))
+	if err == nil && performance != nil {
+		// For passthrough the mapped fields may differ from the bytes on the
+		// wire. Capture transport metadata without reporting an inferred tier.
+		metadata := reqData
+		if ch.PassthroughBody {
+			metadata = nil
+		}
+		performance.recordPoolTiming(upReq, resp, metadata, len(body), isolated)
 	}
 	return sanitizedHeaders, resp, err
 }

@@ -64,9 +64,9 @@ func TestPoolTimingStoresOnlyValidatedFields(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodPost, poolTestURL, nil)
 	headers := http.Header{"X-Request-Id": {"08c298b6-2798-4379-aa2a-fd4507c4038d"}, "Server-Timing": {"cfCacheStatus;desc=other", "cfEdge;dur=7,cfOrigin;dur=8500"}}
 	var p requestPerformance
-	p.recordPoolTiming(req, &http.Response{Header: headers}, map[string]any{"service_tier": "priority"}, 300000)
+	p.recordPoolTiming(req, &http.Response{Header: headers}, map[string]any{"service_tier": "priority"}, 300000, true)
 	d := p.last.pool
-	if d["sent_tier"] != "priority" || d["original_bytes"] != 300000 || d["origin_ms"] != uint64(8500) || d["edge_ms"] != uint64(7) || d["request_id"] != headers.Get("X-Request-Id") || len(d) != 5 {
+	if d["sent_tier"] != "priority" || d["original_bytes"] != 300000 || d["origin_ms"] != uint64(8500) || d["edge_ms"] != uint64(7) || d["request_id"] != headers.Get("X-Request-Id") || d["isolated_upload"] != true || len(d) != 6 {
 		t.Fatal(d)
 	}
 	detail := map[string]any{}
