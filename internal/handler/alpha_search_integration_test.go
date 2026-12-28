@@ -23,9 +23,8 @@ import (
 	"xorm.io/xorm"
 )
 
-// Use a private schema and independent Redis so the real route, hold, refund,
-// key limit and journal are exercised together without touching a user wallet.
-func newLLMLedgerTestDB(t *testing.T) *xorm.Engine {
+// Give every connection used by a handler test the same private search path.
+func newHandlerPostgresSchema(t *testing.T) *xorm.Engine {
 	t.Helper()
 	dsn := strings.TrimSpace(os.Getenv("FANAPI_TEST_DATABASE_URL"))
 	if dsn == "" {
@@ -40,7 +39,7 @@ func newLLMLedgerTestDB(t *testing.T) *xorm.Engine {
 	admin, err := xorm.NewEngine("postgres", dsn)
 	must(err)
 	t.Cleanup(func() { admin.Close() })
-	schema := fmt.Sprintf("llm_test_%d", time.Now().UnixNano())
+	schema := fmt.Sprintf("handler_test_%d", time.Now().UnixNano())
 	_, err = admin.Exec("CREATE SCHEMA " + schema)
 	must(err)
 	t.Cleanup(func() { admin.Exec("DROP SCHEMA " + schema + " CASCADE") })
@@ -58,12 +57,28 @@ func newLLMLedgerTestDB(t *testing.T) *xorm.Engine {
 	must(err)
 	t.Cleanup(func() { engine.Close() })
 	engine.SetSchema(schema)
-	oldEngine, oldCache, oldTransport := db.Engine, cache.Client, http.DefaultTransport
+	oldEngine := db.Engine
 	db.Engine = engine
+	t.Cleanup(func() { db.Engine = oldEngine })
+	return engine
+}
+
+// Use a private schema and independent Redis so the real route, hold, refund,
+// key limit and journal are exercised together without touching a user wallet.
+func newLLMLedgerTestDB(t *testing.T) *xorm.Engine {
+	t.Helper()
+	engine := newHandlerPostgresSchema(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldCache, oldTransport := cache.Client, http.DefaultTransport
 	cache.Client = redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr(), MaxRetries: -1})
 	t.Cleanup(func() {
 		cache.Client.Close()
-		db.Engine, cache.Client, http.DefaultTransport = oldEngine, oldCache, oldTransport
+		cache.Client, http.DefaultTransport = oldCache, oldTransport
 	})
 	must(engine.Sync2(new(model.User), new(model.UserModelCredit), new(model.BillingTransaction), new(model.BillingRefundJob),
 		new(model.BillingQuotaLease), new(model.InviteRebate), new(model.SystemSetting), new(model.BillingPostBillingJob),
@@ -71,7 +86,7 @@ func newLLMLedgerTestDB(t *testing.T) *xorm.Engine {
 		new(model.ModelGroup), new(model.ModelGroupModel), new(model.ModelProvider), new(model.Channel), new(model.KeyPool), new(model.PoolKey)))
 	for _, q := range []string{`CREATE UNIQUE INDEX refund_job_dedupe ON billing_refund_jobs(dedupe_key) WHERE dedupe_key<>''`,
 		`CREATE UNIQUE INDEX refund_ledger_dedupe ON billing_transactions((metrics->>'refund_dedupe_key')) WHERE type='refund'`} {
-		_, err = engine.Exec(q)
+		_, err := engine.Exec(q)
 		must(err)
 	}
 	return engine

@@ -23,6 +23,8 @@ func EnsureBotKeyTable() error {
  lottery_id bigint REFERENCES bot_lotteries(id), qq text NOT NULL, ticket uuid NOT NULL,
  card_id bigint UNIQUE REFERENCES cards(id), PRIMARY KEY(lottery_id,qq));
  ALTER TABLE bot_lotteries ADD COLUMN IF NOT EXISTS gift_bot_id bigint REFERENCES bot_api_keys(id);
+ ALTER TABLE bot_lotteries ADD COLUMN IF NOT EXISTS draw_rule text NOT NULL DEFAULT 'random'
+   CHECK (draw_rule IN ('random', 'fewest_wins'));
  ALTER TABLE bot_lottery_entries ADD COLUMN IF NOT EXISTS winner boolean NOT NULL DEFAULT false;`)
 	return err
 }
