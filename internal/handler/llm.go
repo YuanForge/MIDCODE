@@ -640,12 +640,14 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 	for k, v := range reqData {
 		origReqData[k] = v
 	}
-	if isOpenAIImageRoute(matchedLLMRoute(c)) || matchedLLMRoute(c) == alphaSearchRoute {
+	route := matchedLLMRoute(c)
+	isAlphaSearch := route == alphaSearchRoute
+	if isOpenAIImageRoute(route) || isAlphaSearch {
 		origReqData["model"] = routingKey
 	}
 	requestedTier := billing.RequestedTier(origReqData)
 	pricingGroup := userGroup
-	if matchedLLMRoute(c) == alphaSearchRoute {
+	if isAlphaSearch {
 		// Standalone searches have one flat price, independent of chat tiers and VIP discounts.
 		pricingGroup, requestedTier = "", billing.TierStandard
 	}
@@ -705,7 +707,7 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 		"user_group":     userGroup,
 		"requested_tier": requestedTier,
 	}
-	if matchedLLMRoute(c) == alphaSearchRoute {
+	if isAlphaSearch {
 		holdMetrics["operation"] = "alpha/search"
 		holdMetrics["web_search_calls"] = 1
 	}
@@ -715,7 +717,10 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 		if performance.attempts == 0 {
 			performance.holdStarted = time.Now()
 		}
-		if os.Getenv("MIDCODE_ATOMIC_LLM_HOLD") == "1" && ch.BillingType == "token" && !isOpenAIImageRoute(matchedLLMRoute(c)) {
+		// Standalone search has a fixed one-call hold and no token settlement.
+		walletEligible := (ch.BillingType == "token" && !isOpenAIImageRoute(route)) ||
+			(isAlphaSearch && ch.BillingType == "count")
+		if os.Getenv("MIDCODE_ATOMIC_LLM_HOLD") == "1" && walletEligible {
 			var holdErr error
 			walletHeld, holdErr = service.TryLLMWalletHold(c.Request.Context(), model.BillingTransaction{
 				UserID: userID, ChannelID: channelID, APIKeyID: apiKeyIDVal, PoolKeyID: poolKeyIDVal,
@@ -992,13 +997,14 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 		return
 	}
 
-	if matchedLLMRoute(c) == alphaSearchRoute {
+	if isAlphaSearch {
 		result, resultErr := readAlphaSearchResult(resp.Body)
 		if resultErr != nil {
 			llmRefundAndAbort(c, corrID, userID, apiKeyIDVal, totalHold, upstreamCostHold, poolKeyIDVal, resp.StatusCode, resultErr.Error())
 			return
 		}
 		usage := map[string]any{"operation": "alpha/search", "web_search_calls": 1}
+		performance.addUsage(usage, time.Now())
 		enqueueLLMLogPatch(corrID, []string{"upstream_status"}, model.LLMLog{UpstreamStatus: resp.StatusCode})
 		llmSettle(c, ch, origReqData, usage, totalHold, userID, channelID, apiKeyIDVal, poolKeyIDVal, corrID, userGroup)
 		c.Data(http.StatusOK, "application/json", result)
