@@ -24,7 +24,7 @@ var ErrKeyCreditLimit = errors.New("API 密钥累计积分限额不足")
 var ErrDuplicateBillingTransaction = errors.New("duplicate billing transaction")
 
 const (
-	billingRefundJobRunningTimeout = 10 * time.Minute
+	billingRefundJobRunningTimeout = 2 * time.Minute
 	billingPostJobRunningTimeout   = 10 * time.Minute
 )
 
@@ -1152,51 +1152,126 @@ func completeBillingPostVendor(ctx context.Context, job model.BillingPostBilling
 	return sess.Commit()
 }
 
-// StartBillingRefundJobWorker retries refund transactions that were safely
-// applied to the hot quota path but failed to persist on the first attempt.
+// StartBillingRefundJobWorker retries deferred durable refunds in per-user
+// batches and drains any legacy pre-applied refund jobs.
 func StartBillingRefundJobWorker(ctx context.Context) {
 	go func() {
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
 		log.Println("[billing-refund] refund retry worker started")
-		processBillingRefundJobs(ctx)
+		drainBillingRefundJobs(ctx)
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				processBillingRefundJobs(ctx)
+				drainBillingRefundJobs(ctx)
+			case <-refundWorkerWake:
+				drainBillingRefundJobs(ctx)
 			}
 		}
 	}()
 }
 
-func processBillingRefundJobs(ctx context.Context) {
-	if n, err := ProcessBillingRefundJobs(ctx, 100); err != nil {
-		log.Printf("[billing-refund] process refund jobs failed after %d jobs: %v", n, err)
+func drainBillingRefundJobs(ctx context.Context) {
+	const batchLimit = 100
+	const maxConsecutivePasses = 30
+	for pass := 0; pass < maxConsecutivePasses; pass++ {
+		if ctx.Err() != nil {
+			return
+		}
+		n, err := processBillingRefundJobsPass(ctx, batchLimit, pass == 0)
+		if err != nil {
+			log.Printf("[billing-refund] process refund jobs failed after %d jobs: %v", n, err)
+			return
+		}
+		if n < batchLimit/4 {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(20 * time.Millisecond):
+		}
 	}
 }
 
 func ProcessBillingRefundJobs(ctx context.Context, limit int) (int, error) {
+	return processBillingRefundJobsPass(ctx, limit, true)
+}
+
+func processBillingRefundJobsPass(ctx context.Context, limit int, reclaim bool) (int, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	if _, err := reclaimStaleBillingRefundJobs(ctx, time.Now().Add(-billingRefundJobRunningTimeout)); err != nil {
-		return 0, err
-	}
-	var jobs []model.BillingRefundJob
-	if err := db.Engine.Context(ctx).
-		Where("status IN (?, ?) AND next_run_at <= ?", "pending", "pending_db", time.Now()).
-		Asc("id").
-		Limit(limit).
-		Find(&jobs); err != nil {
-		return 0, err
+	if reclaim {
+		if _, err := reclaimStaleBillingRefundJobs(ctx, time.Now().Add(-billingRefundJobRunningTimeout)); err != nil {
+			return 0, err
+		}
 	}
 
 	processed := 0
-	for _, job := range jobs {
+	var firstErr error
+
+	// Claim pending_db jobs across users with SKIP LOCKED and settle each user's
+	// batch in a single transaction (1 users UPDATE, 1 SyncRep commit).
+	durableJobs, err := claimPendingDurableRefundJobs(ctx, time.Now(), limit)
+	if err != nil {
+		return 0, err
+	}
+	if len(durableJobs) > 0 {
+		byUser := make(map[int64][]model.BillingRefundJob)
+		userOrder := make([]int64, 0, len(durableJobs))
+		for _, j := range durableJobs {
+			if _, ok := byUser[j.UserID]; !ok {
+				userOrder = append(userOrder, j.UserID)
+			}
+			byUser[j.UserID] = append(byUser[j.UserID], j)
+		}
+		for idx, uid := range userOrder {
+			if ctx.Err() != nil {
+				for _, remUID := range userOrder[idx:] {
+					releaseDurableRefundBatchOnError(byUser[remUID], ctx.Err())
+				}
+				if firstErr == nil {
+					firstErr = ctx.Err()
+				}
+				break
+			}
+			n, batchErr := processDurableRefundUserBatch(ctx, uid, byUser[uid])
+			processed += n
+			if batchErr != nil {
+				log.Printf("[billing-refund] batch refund failed user=%d count=%d err=%v", uid, len(byUser[uid]), batchErr)
+				if firstErr == nil {
+					firstErr = batchErr
+				}
+			}
+		}
+	}
+
+	remaining := limit - len(durableJobs)
+	if remaining <= 0 || ctx.Err() != nil {
+		return processed, firstErr
+	}
+
+	var legacyJobs []model.BillingRefundJob
+	if err := db.Engine.Context(ctx).
+		Where("status = ? AND next_run_at <= ?", "pending", time.Now()).
+		Asc("id").
+		Limit(remaining).
+		Find(&legacyJobs); err != nil {
+		if firstErr != nil {
+			return processed, firstErr
+		}
+		return processed, err
+	}
+
+	for _, job := range legacyJobs {
 		claimed, err := claimBillingRefundJob(ctx, job.ID)
 		if err != nil {
+			if firstErr != nil {
+				return processed, firstErr
+			}
 			return processed, err
 		}
 		if !claimed {
@@ -1204,17 +1279,28 @@ func ProcessBillingRefundJobs(ctx context.Context, limit int) (int, error) {
 		}
 		if err := processBillingRefundJob(ctx, job); err != nil {
 			if releaseErr := releaseBillingRefundJob(ctx, job.ID, err); releaseErr != nil {
+				if firstErr != nil {
+					return processed, firstErr
+				}
 				return processed, releaseErr
 			}
-			return processed, err
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
 		}
 		processed++
 	}
-	return processed, nil
+	return processed, firstErr
 }
 
 func reclaimStaleBillingRefundJobs(ctx context.Context, before time.Time) (int64, error) {
-	result, err := db.Engine.Context(ctx).Exec(`UPDATE billing_refund_jobs SET status=CASE WHEN status='running_db' THEN 'pending_db' ELSE 'pending' END, next_run_at=$1, last_error='reclaimed stale running refund job', updated_at=$1 WHERE status IN ('running','running_db') AND updated_at<$2`, time.Now(), before)
+	nowStr := formatDBTimestamp(time.Now())
+	beforeStr := formatDBTimestamp(before)
+	result, err := db.Engine.DB().ExecContext(ctx,
+		`UPDATE billing_refund_jobs SET status=CASE WHEN status='running_db' THEN 'pending_db' ELSE 'pending' END, next_run_at=$1::timestamp, last_error='reclaimed stale running refund job', updated_at=$1::timestamp WHERE status IN ('running','running_db') AND updated_at < $2::timestamp`,
+		nowStr, beforeStr,
+	)
 	if err != nil {
 		return 0, err
 	}

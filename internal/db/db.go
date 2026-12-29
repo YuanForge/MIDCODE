@@ -329,6 +329,12 @@ func ensureIndexes() error {
 			WHERE status = 'pending'`,
 		},
 		{
+			"idx_billing_refund_jobs_pending_db",
+			`CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_billing_refund_jobs_pending_db
+			ON billing_refund_jobs (next_run_at, id)
+			WHERE status = 'pending_db'`,
+		},
+		{
 			"idx_billing_refund_jobs_dedupe",
 			`CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS idx_billing_refund_jobs_dedupe
 			ON billing_refund_jobs (dedupe_key)
