@@ -248,6 +248,40 @@ func TestBotLotteryDrawRulesPostgres(t *testing.T) {
 			t.Fatalf("round %d: unexpected win counts %v", round, wins)
 		}
 	}
+	// 40001 won a full lucky draw, 40002 a partial lucky draw, 40003
+	// a fixed draw with no losers, and 40004 has never won. Give the
+	// counted wins better tickets, so excluding either would fail the test.
+	exec(`WITH past AS (
+		INSERT INTO bot_lotteries(group_id,event_id,creator,target,prizes,face,gift_bot_id,drawn,pot_cents)
+		VALUES ('20001','all-lucky',1,1,1,10000,10,true,100),
+		       ('20001','partial-lucky',1,2,1,10000,20,true,100),
+		       ('20001','all-fixed',1,1,1,1000000,20,true,0)
+		RETURNING id,event_id,pot_cents
+	)
+	INSERT INTO bot_lottery_entries(lottery_id,qq,ticket,winner,award_cents)
+	SELECT id,CASE event_id WHEN 'all-lucky' THEN '40001' WHEN 'partial-lucky' THEN '40002' ELSE '40003' END,
+	       gen_random_uuid(),true,NULLIF(pot_cents,0) FROM past`)
+	for _, pot := range []int64{0, 500} {
+		create.Event, create.Target, create.Prizes = fmt.Sprint("priority-", pot), 4, 2
+		create.PotCents, create.Yuan = pot, 2
+		if pot > 0 {
+			create.Yuan = 0
+		}
+		draw := request(create, 200)
+		for i, qq := range []string{"40002", "40003", "40001", "40004"} {
+			exec(`INSERT INTO bot_lottery_entries(lottery_id,qq,ticket) VALUES ($1,$2,$3)`, draw.ID, qq, fmt.Sprintf("00000000-0000-0000-0000-%012d", i+1))
+		}
+		got := request(lotteryCommand{Action: "status", ID: draw.ID, QQ: "40001"}, 200)
+		want := []string{"40001", "40004"}
+		// After the fixed draw, all four have one counted win. The two
+		// earlier tickets now win the ordinary lucky draw.
+		if pot > 0 {
+			want = []string{"40002", "40003"}
+		}
+		if !slices.Equal(got.Winners, want) {
+			t.Fatalf("pot %d: got %v want %v", pot, got.Winners, want)
+		}
+	}
 	create.Event, create.DrawRule = "legacy-client", ""
 	if got := request(create, 200); got.Rule != lotteryRandom {
 		t.Fatalf("missing draw_rule must remain backward compatible: %+v", got)

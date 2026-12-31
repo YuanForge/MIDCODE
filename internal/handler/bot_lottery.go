@@ -214,13 +214,14 @@ func runLottery(ctx context.Context, r lotteryCommand, keyID int64) (gin.H, int,
 	}
 	justDrawn := !drawn && count == target
 	if justDrawn {
-		// The group has at most one open draw. Count completed credit wins across
-		// bot key rotations, regardless of claim status. Tickets break ties only.
+		// Count credit wins across bot keys, regardless of claim status.
+		// Only shared pots with a share for every entrant are exempt.
 		if giftBot != 0 && drawRule == lotteryFewestWins {
 			_, err = tx.ExecContext(ctx, `WITH history AS (
 				SELECT e.qq, count(*) AS wins
 				FROM bot_lotteries l JOIN bot_lottery_entries e ON e.lottery_id=l.id
 				WHERE l.group_id=$3 AND l.id<$1 AND l.drawn AND l.gift_bot_id IS NOT NULL AND e.winner
+				  AND NOT (l.pot_cents > 0 AND l.prizes = l.target)
 				GROUP BY e.qq
 			), winners AS (
 				SELECT e.qq FROM bot_lottery_entries e LEFT JOIN history h ON h.qq=e.qq
