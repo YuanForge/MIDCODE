@@ -24,15 +24,17 @@ const (
 )
 
 type lotteryCommand struct {
-	Action   string `json:"action"`
-	Group    string `json:"group_id"`
-	QQ       string `json:"qq"`
-	Event    string `json:"event_id"`
-	ID       int64  `json:"lottery_id"`
-	Target   int    `json:"target"`
-	Prizes   int    `json:"prizes"`
-	Yuan     int    `json:"yuan_per_card"`
-	DrawRule string `json:"draw_rule"`
+	Action       string `json:"action"`
+	Group        string `json:"group_id"`
+	QQ           string `json:"qq"`
+	Event        string `json:"event_id"`
+	ID           int64  `json:"lottery_id"`
+	Target       int    `json:"target"`
+	Prizes       int    `json:"prizes"`
+	Yuan         int    `json:"yuan_per_card"`
+	PotCents     int64  `json:"pot_cents"`
+	ExpectedUser int64  `json:"expected_user_id"`
+	DrawRule     string `json:"draw_rule"`
 }
 
 func BotLottery(c *gin.Context) {
@@ -56,7 +58,9 @@ func BotLottery(c *gin.Context) {
 			c.JSON(400, gin.H{"error": "未知开奖规则"})
 			return
 		}
-		if r.Event == "" || len(r.Event) > 128 || r.Prizes < 1 || r.Target < r.Prizes || r.Target > 100000 || r.Prizes > 1000 || r.Yuan < 1 || r.Yuan > 100000 {
+		fixed := r.PotCents == 0 && r.Yuan >= 1 && r.Yuan <= 100000
+		lucky := r.Yuan == 0 && r.PotCents >= int64(r.Prizes) && r.PotCents <= 10000000
+		if r.Event == "" || len(r.Event) > 128 || r.Prizes < 1 || r.Target < r.Prizes || r.Target > 100000 || r.Prizes > 1000 || !(fixed || lucky) {
 			c.JSON(400, gin.H{"error": "请检查消息 ID、开奖人数、奖品数和整数元面值"})
 			return
 		}
@@ -105,12 +109,19 @@ func runLottery(ctx context.Context, r lotteryCommand, keyID int64) (gin.H, int,
 			return nil, 0, err
 		}
 		// A redelivered event keeps the original rule, even after a bot upgrade.
-		err = tx.QueryRowContext(ctx, `INSERT INTO bot_lotteries(group_id,event_id,creator,target,prizes,face,gift_bot_id,draw_rule)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+		// face remains positive for the original schema. Lucky draws store the
+		// guaranteed minimum here and only pay the persisted individual amount.
+		unit := int64(r.Yuan) * 1000000
+		if r.PotCents > 0 {
+			unit = creditsPerCent
+		}
+		err = tx.QueryRowContext(ctx, `INSERT INTO bot_lotteries(group_id,event_id,creator,target,prizes,face,gift_bot_id,draw_rule,pot_cents)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
 			ON CONFLICT(group_id,event_id) DO UPDATE SET event_id=excluded.event_id
 			WHERE bot_lotteries.gift_bot_id=excluded.gift_bot_id AND bot_lotteries.creator=excluded.creator
 			  AND bot_lotteries.target=excluded.target AND bot_lotteries.prizes=excluded.prizes AND bot_lotteries.face=excluded.face
-			RETURNING id`, r.Group, r.Event, admin, r.Target, r.Prizes, int64(r.Yuan)*1000000, keyID, r.DrawRule).Scan(&r.ID)
+			  AND bot_lotteries.pot_cents=excluded.pot_cents
+			RETURNING id`, r.Group, r.Event, admin, r.Target, r.Prizes, unit, keyID, r.DrawRule, r.PotCents).Scan(&r.ID)
 		var pe *pq.Error
 		if errors.Is(err, sql.ErrNoRows) || (errors.As(err, &pe) && pe.Code == "23505") {
 			return gin.H{"error": "该群已有活动或消息 ID 冲突"}, 409, nil
@@ -122,9 +133,9 @@ func runLottery(ctx context.Context, r lotteryCommand, keyID int64) (gin.H, int,
 	var drawn bool
 	var drawRule string
 	var target, prizes int
-	var face, admin, giftBot int64
-	err = tx.QueryRowContext(ctx, `SELECT drawn,target,prizes,face,creator,COALESCE(gift_bot_id,0),draw_rule
-		FROM bot_lotteries WHERE group_id=$1 AND id=$2 FOR UPDATE`, r.Group, r.ID).Scan(&drawn, &target, &prizes, &face, &admin, &giftBot, &drawRule)
+	var face, admin, giftBot, pot int64
+	err = tx.QueryRowContext(ctx, `SELECT drawn,target,prizes,face,creator,COALESCE(gift_bot_id,0),draw_rule,pot_cents
+		FROM bot_lotteries WHERE group_id=$1 AND id=$2 FOR UPDATE`, r.Group, r.ID).Scan(&drawn, &target, &prizes, &face, &admin, &giftBot, &drawRule, &pot)
 	if errors.Is(err, sql.ErrNoRows) {
 		return gin.H{"error": "活动不存在"}, 404, nil
 	}
@@ -138,8 +149,8 @@ func runLottery(ctx context.Context, r lotteryCommand, keyID int64) (gin.H, int,
 		if !lotteryGiftKeyAllowed(keyID) {
 			return gin.H{"error": "该机器人未绑定抽奖赠送账户"}, 403, nil
 		}
-		var recipient int64
-		err = tx.QueryRowContext(ctx, `SELECT COALESCE(b.user_id,0) FROM bot_lottery_entries e LEFT JOIN user_qq_bindings b ON b.qq=e.qq AND b.verified_at IS NOT NULL WHERE e.lottery_id=$1 AND e.qq=$2 AND e.winner`, r.ID, r.QQ).Scan(&recipient)
+		var recipient, cents int64
+		err = tx.QueryRowContext(ctx, `SELECT COALESCE(b.user_id,0),COALESCE(e.award_cents,0) FROM bot_lottery_entries e LEFT JOIN user_qq_bindings b ON b.qq=e.qq AND b.verified_at IS NOT NULL WHERE e.lottery_id=$1 AND e.qq=$2 AND e.winner`, r.ID, r.QQ).Scan(&recipient, &cents)
 		if errors.Is(err, sql.ErrNoRows) {
 			return gin.H{"error": "没有中奖记录"}, 404, nil
 		}
@@ -148,6 +159,15 @@ func runLottery(ctx context.Context, r lotteryCommand, keyID int64) (gin.H, int,
 		}
 		if recipient == 0 {
 			return gin.H{"error": "请先绑定中奖 QQ 后再领奖"}, 409, nil
+		}
+		if r.ExpectedUser != 0 && r.ExpectedUser != recipient {
+			return gin.H{"error": "报名后绑定账户已变更"}, 409, nil
+		}
+		if pot > 0 {
+			if !drawn || cents < 1 || cents > pot {
+				return nil, 0, errors.New("invalid lottery allocation")
+			}
+			face = cents * creditsPerCent
 		}
 		if err = tx.Commit(); err != nil {
 			return nil, 0, err
@@ -192,7 +212,8 @@ func runLottery(ctx context.Context, r lotteryCommand, keyID int64) (gin.H, int,
 	if err != nil {
 		return nil, 0, err
 	}
-	if !drawn && count == target {
+	justDrawn := !drawn && count == target
+	if justDrawn {
 		// The group has at most one open draw. Count completed credit wins across
 		// bot key rotations, regardless of claim status. Tickets break ties only.
 		if giftBot != 0 && drawRule == lotteryFewestWins {
@@ -234,8 +255,22 @@ func runLottery(ctx context.Context, r lotteryCommand, keyID int64) (gin.H, int,
 		}
 		winners = names
 	}
+	result := gin.H{"lottery_id": r.ID, "target": target, "participants": count, "prizes": prizes, "yuan_per_card": face / 1000000, "new_entry": joined, "drawn": drawn, "winners": winners, "draw_rule": drawRule}
+	if pot > 0 {
+		result["pot_cents"] = pot
+		if drawn {
+			if len(winners) != prizes || giftBot == 0 {
+				return nil, 0, errors.New("invalid lucky winners")
+			}
+			amounts, err := lotteryAmounts(ctx, tx.Tx, r.ID, winners, pot, justDrawn)
+			if err != nil {
+				return nil, 0, err
+			}
+			result["awards_cents"] = amounts
+		}
+	}
 	if err = tx.Commit(); err != nil {
 		return nil, 0, err
 	}
-	return gin.H{"lottery_id": r.ID, "target": target, "participants": count, "prizes": prizes, "yuan_per_card": face / 1000000, "new_entry": joined, "drawn": drawn, "winners": winners, "draw_rule": drawRule}, 200, nil
+	return result, 200, nil
 }

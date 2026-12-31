@@ -25,6 +25,10 @@ func EnsureBotKeyTable() error {
  ALTER TABLE bot_lotteries ADD COLUMN IF NOT EXISTS gift_bot_id bigint REFERENCES bot_api_keys(id);
  ALTER TABLE bot_lotteries ADD COLUMN IF NOT EXISTS draw_rule text NOT NULL DEFAULT 'random'
    CHECK (draw_rule IN ('random', 'fewest_wins'));
- ALTER TABLE bot_lottery_entries ADD COLUMN IF NOT EXISTS winner boolean NOT NULL DEFAULT false;`)
+ ALTER TABLE bot_lottery_entries ADD COLUMN IF NOT EXISTS winner boolean NOT NULL DEFAULT false;
+ ALTER TABLE bot_lotteries ADD COLUMN IF NOT EXISTS pot_cents bigint NOT NULL DEFAULT 0
+   CHECK (pot_cents=0 OR pot_cents BETWEEN prizes AND 10000000);
+ ALTER TABLE bot_lottery_entries ADD COLUMN IF NOT EXISTS award_cents bigint
+   CHECK (award_cents IS NULL OR (winner AND award_cents BETWEEN 1 AND 10000000));`)
 	return err
 }

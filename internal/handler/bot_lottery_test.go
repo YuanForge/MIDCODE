@@ -2,8 +2,10 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -11,9 +13,104 @@ import (
 	"testing"
 
 	"fanapi/internal/db"
+	"fanapi/internal/model"
 
 	"github.com/gin-gonic/gin"
 )
+
+func TestBotLotterySplit(t *testing.T) {
+	for _, p := range []struct {
+		sum int64
+		n   int
+	}{{1, 1}, {20, 20}, {21, 20}, {10000, 5}, {10000, 20}, {10000000, 1000}} {
+		for i := 0; i < 10; i++ {
+			amounts, err := splitLotteryCents(p.sum, p.n)
+			if err != nil || len(amounts) != p.n {
+				t.Fatal(amounts, err)
+			}
+			var total int64
+			for _, a := range amounts {
+				if a < 1 {
+					t.Fatal(a)
+				}
+				total += a
+			}
+			if total != p.sum {
+				t.Fatal(total)
+			}
+		}
+	}
+	if _, err := splitLotteryCents(19, 20); err == nil {
+		t.Fatal("insufficient pot accepted")
+	}
+}
+
+func TestBotLotteryLuckyLedger(t *testing.T) {
+	e := newLLMLedgerTestDB(t)
+	t.Setenv("LOTTERY_GIFT_BOT_KEY_ID", "20")
+	exec := func(q string) {
+		t.Helper()
+		if _, err := e.DB().DB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`CREATE TABLE cards(id bigint PRIMARY KEY);CREATE TABLE user_qq_bindings(user_id bigint,qq text,verified_at timestamptz)`)
+	if err := db.EnsureBotKeyTable(); err != nil {
+		t.Fatal(err)
+	}
+	for i := 3; i <= 23; i++ {
+		user := model.User{ID: int64(i), Username: fmt.Sprint("lottery", i), PasswordHash: "test", IsActive: true, Role: "user"}
+		if i == 3 {
+			user.Role = "admin"
+			user.Balance = 500000000
+		}
+		if _, err := e.Insert(&user); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO bot_lottery_admins VALUES(3,'90001');
+ INSERT INTO bot_api_keys(id,name,key_hash,created_by,lottery) VALUES(20,'key','hash',3,true);
+ INSERT INTO user_qq_bindings SELECT i,(10000+i)::text,now() FROM generate_series(4,23) i`)
+	call := func(c lotteryCommand, want int) gin.H {
+		t.Helper()
+		c.Group = "20001"
+		data, code, err := runLottery(context.Background(), c, 20)
+		if err != nil || code != want {
+			t.Fatal(c, data, code, err)
+		}
+		return data
+	}
+	for _, n := range []int{5, 20} {
+		c := lotteryCommand{Action: "create", QQ: "90001", Event: fmt.Sprint("draw", n), Prizes: n, Target: 20, PotCents: 10001, DrawRule: lotteryFewestWins}
+		id := call(c, 200)["lottery_id"].(int64)
+		changed := c
+		changed.PotCents++
+		call(changed, 409)
+		var draw gin.H
+		for i := 4; i <= 23; i++ {
+			draw = call(lotteryCommand{Action: "join", QQ: fmt.Sprint(10000 + i), ID: id}, 200)
+		}
+		amounts := draw["awards_cents"].(map[string]int64)
+		if len(amounts) != n || !maps.Equal(amounts, call(c, 200)["awards_cents"].(map[string]int64)) {
+			t.Fatal("redraw", draw)
+		}
+		for qq, cents := range amounts {
+			claim := lotteryCommand{Action: "claim", QQ: qq, ID: id, ExpectedUser: 99}
+			call(claim, 409)
+			claim.ExpectedUser = 0
+			for i := 0; i < 2; i++ {
+				if got := call(claim, 200)["credits"]; got != cents*10000 {
+					t.Fatal(got, cents)
+				}
+			}
+		}
+	}
+	var count int
+	var sum int64
+	if err := e.DB().DB.QueryRow("SELECT count(*),sum(credits) FROM billing_transactions WHERE type='transfer_in'").Scan(&count, &sum); err != nil || count != 25 || sum != 200020000 {
+		t.Fatal(err, count, sum)
+	}
+}
 
 func TestBotLotteryDrawRulesPostgres(t *testing.T) {
 	engine := newHandlerPostgresSchema(t)
@@ -87,6 +184,13 @@ func TestBotLotteryDrawRulesPostgres(t *testing.T) {
 	}
 
 	create := lotteryCommand{Action: "create", QQ: "90001", Event: "open", Target: 2, Prizes: 1, Yuan: 2, DrawRule: lotteryFewestWins}
+	bad := create
+	bad.PotCents = 100
+	request(bad, 400)
+	bad.Yuan = 0
+	bad.Prizes = 2
+	bad.PotCents = 1
+	request(bad, 400)
 	old := request(create, 200)
 	if old.ID != 5 || old.Rule != lotteryRandom || !old.Drawn || !slices.Equal(old.Winners, []string{"10001"}) {
 		t.Fatalf("existing activity must retain random ticket order: %+v", old)
