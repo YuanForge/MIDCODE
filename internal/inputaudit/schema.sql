@@ -14,3 +14,24 @@ CREATE OR REPLACE VIEW recent_user_inputs AS
 SELECT user_id, corr_id, part, created_at, input_text, truncated
 FROM user_input_texts WHERE created_at > statement_timestamp() - interval '24 hours';
 REVOKE ALL ON recent_user_inputs FROM PUBLIC;
+
+-- Reports only retain counts and rule codes. Individual results expire with the input.
+CREATE TABLE IF NOT EXISTS input_review_runs (
+    slot bigint PRIMARY KEY,
+    checked_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    failed boolean NOT NULL DEFAULT false,
+    scanned integer NOT NULL DEFAULT 0,
+    flagged integer NOT NULL DEFAULT 0,
+    flagged_users integer NOT NULL DEFAULT 0,
+    categories jsonb NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS input_review_results (
+    corr_id uuid NOT NULL,
+    part integer NOT NULL,
+    slot bigint NOT NULL,
+    codes text[] NOT NULL,
+    PRIMARY KEY(corr_id,part),
+    FOREIGN KEY(corr_id,part) REFERENCES user_input_texts(corr_id,part) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS input_review_slot ON input_review_results(slot);
+REVOKE ALL ON input_review_runs, input_review_results FROM PUBLIC;

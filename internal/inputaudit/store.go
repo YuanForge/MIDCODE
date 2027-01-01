@@ -36,6 +36,7 @@ func Start(ctx context.Context, db *sql.DB) {
 		return
 	}
 	go w.run(ctx)
+	go runReviews(ctx, db)
 }
 
 // Submit never blocks billing or copies an entire request into the queue.
@@ -67,6 +68,9 @@ func (w *writer) save(e entry) error {
 func (w *writer) expire(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	if _, err := w.db.ExecContext(ctx, "DELETE FROM input_review_runs WHERE checked_at<=statement_timestamp()-interval '24 hours'"); err != nil {
+		return err
+	}
 	// Multiple API nodes can sweep concurrently without waiting on each other.
 	for {
 		res, err := w.db.ExecContext(ctx, `DELETE FROM user_input_texts WHERE (corr_id,part) IN (

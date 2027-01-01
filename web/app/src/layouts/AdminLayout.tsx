@@ -16,6 +16,7 @@ const PERMISSION_REQUIRED: Record<string, string> = {
   '/admin/api-keys':      'users:read',
   // 账单 / 卡密 / 优惠券
   '/admin/bot-keys': '*',
+  '/admin/input-reviews': '*',
   '/admin/billing':       'billing:read',
   '/admin/payments':      'billing:read',
   '/admin/vip-groups':    'billing:read',

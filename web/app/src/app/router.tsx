@@ -57,6 +57,7 @@ const AdminWithdrawPage = lazy(() => import('@/pages/admin/AdminWithdrawPage').t
 const AdminPaymentsPage = lazy(() => import('@/pages/admin/AdminPaymentsPage').then((m) => ({ default: m.AdminPaymentsPage })))
 const AdminUpstreamPage = lazy(() => import('@/pages/admin/AdminUpstreamPage').then((m) => ({ default: m.AdminUpstreamPage })))
 const AdminExportsPage = lazy(() => import('@/pages/admin/AdminExportsPage').then((m) => ({ default: m.AdminExportsPage })))
+const AdminInputReviews = lazy(() => import('@/pages/admin/AdminInputReviews'))
 const AdminAuditPage = lazy(() => import('@/pages/admin/AdminAuditPage').then((m) => ({ default: m.AdminAuditPage })))
 const AdminAlertsPage = lazy(() => import('@/pages/admin/AdminAlertsPage').then((m) => ({ default: m.AdminAlertsPage })))
 const AdminNotificationsPage = lazy(() => import('@/pages/admin/AdminNotificationsPage').then((m) => ({ default: m.AdminNotificationsPage })))
@@ -231,6 +232,7 @@ export const router = createBrowserRouter([
           { path: 'payments', element: renderLazy(<AdminPaymentsPage />) },
           { path: 'upstream', element: renderLazy(<AdminUpstreamPage />) },
           { path: 'exports', element: renderLazy(<AdminExportsPage />) },
+          { path: 'input-reviews', element: renderLazy(<AdminInputReviews />) },
           { path: 'audit', element: renderLazy(<AdminAuditPage />) },
           { path: 'alerts', element: renderLazy(<AdminAlertsPage />) },
           { path: 'notifications', element: renderLazy(<AdminNotificationsPage />) },

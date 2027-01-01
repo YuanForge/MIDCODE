@@ -59,7 +59,7 @@ func adminRoutePermission(method, path string) string {
 		return resource + ":write"
 	}
 	switch strings.Split(p, "/")[0] {
-	case "bot-keys":
+	case "bot-keys", "input-reviews":
 		return "root"
 	case "channels", "upstream-platforms":
 		return rw("channels")
