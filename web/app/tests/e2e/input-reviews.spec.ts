@@ -11,7 +11,7 @@ for (const width of [1440, 390]) {
     const queries: URL[] = []
     const now = Date.now()
     const runs = Array.from({ length: 12 }, (_, i) => ({
-      slot: 100 - i, scanned: 420 - i * 19, flagged: i === 0 ? 3 : i % 4, approved: 0, violation: 0, matched: 3, flagged_users: 2, failed: false,
+      ai_done: 9, ai_high: 1, ai_medium: 2, ai_failed: 0, ai_sampled: 4, ai_calls: 1, ai_planned: true, slot: 100 - i, scanned: 420 - i * 19, flagged: i === 0 ? 3 : i % 4, approved: 0, violation: 0, matched: 3, flagged_users: 2, failed: false,
       categories: { reverse: 2, bypass: 1 }, checked_at: new Date(now - i * 3600000).toISOString(),
     }))
     await page.route(url => url.pathname.startsWith('/api/'), async route => {
@@ -27,7 +27,7 @@ for (const width of [1440, 390]) {
             corr_id: 'a5311202-1111-1111-1111-12345678900' + i, user_id: 42 + i, part: 0,
             username: ['示例用户', '演示账号', '示例用户三', '示例用户四'][i], created_at: new Date(now - i * 80000).toISOString(),
             status: ['flagged', 'pending', 'clear', 'flagged'][i], codes: [['reverse'], null, [], ['bypass']][i],
-            truncated: i === 3, slot: 100,
+            risk: i === 0 ? 'high' : null, truncated: i === 3, slot: 100,
           })) }
       }
       if (url.pathname.startsWith('/api/admin/input-reviews/')) {
@@ -40,8 +40,8 @@ for (const width of [1440, 390]) {
           const phrase = '绕过验证'
           const suffix = '<b>合成输入</b>\n'.repeat(180)
           const text = prefix + phrase + suffix + phrase + prefix
-          json = { text, codes: ['bypass'], decision: '', revision: 0, note: '',
-            hits: [text.indexOf(phrase), text.lastIndexOf(phrase)].map(start => ({ start, end: start + phrase.length, codes: ['bypass'] })),
+          json = { text, ai: { risk: 'high', model: 'gpt-6-luna', sampled: true, excerpt: true, code: 'bypass', intent: 'request' }, codes: [], decision: '', revision: 0, note: '',
+            hits: [text.indexOf(phrase), text.lastIndexOf(phrase)].map(start => ({ start, end: start + phrase.length, codes: start === text.indexOf(phrase) ? ['bypass', 'ai'] : ['bypass'] })),
             expires: new Date(now + 3600000).toISOString() }
         }
       }
@@ -49,6 +49,7 @@ for (const width of [1440, 390]) {
     })
     await page.goto('/admin/input-reviews')
     await expect(page.getByRole('heading', {name: '每小时检测报告'})).toBeVisible()
+    await expect(page.getByText('AI 批量复审', { exact: true })).toBeVisible()
     expect(details).toBe(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     await page.screenshot({path:info.outputPath('review.png'),animations:'disabled'})
@@ -60,6 +61,7 @@ for (const width of [1440, 390]) {
     await page.getByLabel('风险类别').selectOption('reverse')
     await expect.poll(() => queries.at(-1)?.searchParams.get('category')).toBe('reverse')
     await page.getByRole('button', {name:'查看输入'}).first().click()
+    await expect(page.getByText(/抽查 · gpt-6-luna/)).toBeVisible()
     const selected = page.locator('mark[aria-current=true]')
     await expect(selected).toHaveText('绕过验证')
     await expect(selected).toBeInViewport()

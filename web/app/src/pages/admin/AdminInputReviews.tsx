@@ -23,11 +23,34 @@ const reasons: Record<string, [string, string]> = {
 }
 const labels = { all: '全部', flagged: '待复核', approved: '已通过', violation: '已违规', pending: '待检测', clear: '未命中' }
 type Status = keyof typeof labels
+type Risk = 'low' | 'medium' | 'high'
+const riskLabel = { low: '低风险', medium: '中风险', high: '高风险' }
+const aiStatus: Record<string, string> = {
+  queued: '等待 AI 复审', running: 'AI 复审中', retry: 'AI 待重试', failed: 'AI 复审失败', skipped: '人工已处理，跳过 AI',
+}
+const intents: Record<string, string> = {
+  quote: '这段文字像是在引用或转述历史内容，未发现要求执行的明确指令。',
+  defense: '上下文更接近安全防护或排查问题，未发现明确滥用意图。',
+  normal: '上下文更接近日常使用或正常开发，未发现明确滥用意图。',
+  unclear: '目的或授权范围不明确，请结合完整输入核实。',
+  request: '存在要求执行风险操作的明确表述，请核实操作对象和授权。',
+  automation: '存在批量或自动执行风险操作的要求，请优先核实用途和授权。',
+}
+type Assessment = { risk: Risk, code: string, intent: string, model: string, sampled: boolean, excerpt: boolean }
+function RiskBadge({ risk }: { risk: Risk }) {
+  return <span className={cn('inline-flex items-center rounded-md px-2 py-1 text-xs font-medium',
+    risk === 'high' ? 'bg-destructive/10 text-destructive' : risk === 'medium'
+      ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+      : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300')}>AI {riskLabel[risk]}</span>
+}
 type RecordItem = {
+  ai_state: string, risk: Risk | null, ai_code: string | null,
   user_id: number, username: string, corr_id: string, part: number, created_at: string,
   status: Exclude<Status, 'all'>, truncated: boolean, codes: string[] | null, slot: number | null
 }
 type Run = {
+  ai_done: number, ai_high: number, ai_medium: number, ai_failed: number, ai_waiting: number, ai_sampled: number,
+  ai_calls: number, ai_planned: boolean,
   slot: number, checked_at: string, scanned: number, flagged: number, failed: boolean,
   approved: number, violation: number, matched: number, flagged_users: number, categories: Record<string, number>
 }
@@ -44,12 +67,13 @@ const initial = { page: 1, user_id: '', category: '', status: 'all' as Status, s
 
 type Hit = { start: number, end: number, codes: string[] }
 type Detail = {
+  ai_state: string, ai: Assessment | null,
   text: string, expires: string, hits: Hit[], codes: string[] | null,
   decision: '' | 'approved' | 'violation', revision: number, note: string, reviewer: number, reviewed_at: string | null
 }
 
 function MarkedInput({ data }: { data: Detail }) {
-  const [position, setPosition] = useState(0)
+  const [position, setPosition] = useState(() => Math.max(0, data.hits?.findIndex(h => h.codes.includes('ai')) ?? 0))
   const area = useRef<HTMLPreElement>(null)
   const selected = useRef<HTMLElement>(null)
   const hits = data.hits ?? []
@@ -68,7 +92,7 @@ function MarkedInput({ data }: { data: Detail }) {
     const frame = requestAnimationFrame(center)
     return () => { observer.disconnect(); cancelAnimationFrame(frame) }
   }, [hit])
-  const label = (match: Hit) => match.codes.map(code => reasons[code]?.[0] ?? code).join('、')
+  const label = (match: Hit) => match.codes.map(code => code === 'ai' ? 'AI 依据' : reasons[code]?.[0] ?? code).join('、')
   return <div className="min-w-0 overflow-hidden rounded-xl border">
     {hit && <div className="flex flex-wrap items-center justify-between gap-1 bg-amber-500/10 px-3 py-2">
       <div className="min-w-0">
@@ -82,9 +106,9 @@ function MarkedInput({ data }: { data: Detail }) {
         <Button size="sm" variant="outline" aria-label="下一处" disabled={hits.length < 2}
           onClick={() => setPosition((position + 1) % hits.length)}><ChevronDownIcon /></Button>
       </div>
-      <p className="w-full text-xs leading-5 text-muted-foreground">{hit.codes.map(code => reasons[code]?.[1]).filter(Boolean).join('。')}</p>
+      <p className="w-full text-xs leading-5 text-muted-foreground">{hit.codes.includes('ai') ? '已定位 AI 标注的原文，请结合上下文判断。' : hit.codes.map(code => reasons[code]?.[1]).filter(Boolean).join('。')}</p>
     </div>}
-    <pre ref={area} dir="auto" tabIndex={0} aria-label="用户输入原文" className="max-h-[min(40dvh,30rem)] overflow-auto overscroll-contain whitespace-pre-wrap bg-muted/40 p-4 font-sans text-sm leading-6 [overflow-wrap:anywhere]">
+    <pre ref={area} dir="auto" tabIndex={0} aria-label="用户输入原文" className="max-h-[clamp(10rem,calc(92dvh-36rem),24rem)] sm:max-h-[clamp(10rem,calc(92dvh-29rem),28rem)] overflow-auto overscroll-contain whitespace-pre-wrap bg-muted/40 p-4 font-sans text-sm leading-6 [overflow-wrap:anywhere]">
       {hits.map((match, i) => <Fragment key={match.start}>
         {data.text.slice(i ? hits[i-1].end : 0, match.start)}
         <mark ref={i === position ? selected : undefined} aria-current={i === position ? 'true' : undefined} title={label(match)}
@@ -152,9 +176,17 @@ function InputDetail({ item, close, onSaved }: { item: RecordItem, close: () => 
       {loading && <p>正在读取输入…</p>}
       {error && <p role="alert">{error}</p>}
       {data && <>
+        {data.ai ? <section className="min-w-0 space-y-1.5 rounded-xl bg-primary/5 px-3 py-2.5 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <RiskBadge risk={data.ai.risk} />
+            {data.ai.code !== 'none' && <strong>{reasons[data.ai.code]?.[0]}</strong>}
+            <span className="text-xs text-muted-foreground">{data.ai.sampled ? '抽查' : '复审'} · {data.ai.model}{data.ai.excerpt && ' · 仅分析片段'}</span>
+          </div>
+          <p className="leading-5">{intents[data.ai.intent]}</p>
+        </section> : aiStatus[data.ai_state] && <p className="text-sm text-muted-foreground">{aiStatus[data.ai_state]}，请以人工判断为准。</p>}
         <MarkedInput data={data} />
         <p className="text-xs text-muted-foreground">{item.truncated && '内容已截断 · '}常见凭据已按规则遮盖 · {stamp(data.expires)} 到期</p>
-        {data.codes?.length ? <Decision data={data} url={url} onSaved={onSaved} /> : <p>{labels[item.status]}</p>}
+        {(data.codes?.length || data.ai?.risk === 'high' || data.ai?.risk === 'medium') ? <Decision data={data} url={url} onSaved={onSaved} /> : <p>{labels[item.status]}</p>}
       </>}
     </DialogContent>
   </Dialog>
@@ -181,7 +213,7 @@ export default function AdminInputReviews() {
     return () => clearInterval(timer)
   }, [reload])
   return <div className="min-w-0 space-y-6">
-    <PageHeader title="输入审查" description="保留最近 24 小时的用户输入。每个整点按本地规则检测，命中后需人工复核。"
+    <PageHeader title="输入审查" description="保留最近 24 小时的用户输入。每小时按规则初筛，再由 AI 批量复审命中项、抽查未命中项。最终结论由人工确认。"
       actions={<Button variant="outline" onClick={reload} disabled={loading}><RefreshCwIcon />刷新</Button>} />
     {error && <p role="alert" className="text-destructive">{error}</p>}
     {loading && !data && <p>正在加载检测报告…</p>}
@@ -218,6 +250,18 @@ export default function AdminInputReviews() {
               <div className="mt-2 flex justify-between gap-2 text-xs text-muted-foreground"><span>各批检测量 · 橙色为待复核</span><span>最新</span></div>
             </div>
           </div>
+          {!run.failed && <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-muted/50 px-3 py-2.5 text-sm tabular-nums">
+            <strong>AI 批量复审</strong>
+            {run.ai_planned ? <>
+              <span>完成 {run.ai_done} 条（含抽查 {run.ai_sampled} 条）</span>
+              <span className="font-medium text-destructive">高风险 {run.ai_high}</span>
+              <span>中风险 {run.ai_medium}</span>
+              <span>低风险 {run.ai_done - run.ai_high - run.ai_medium}</span>
+              {run.ai_waiting > 0 && <span>处理中 {run.ai_waiting}</span>}
+              {run.ai_failed > 0 && <span className="text-destructive">失败 {run.ai_failed}</span>}
+              <span className="text-xs text-muted-foreground sm:ml-auto">该小时已发起 {run.ai_calls} 批 · 上限 6 批</span>
+            </> : <span className="text-muted-foreground">尚未安排复审</span>}
+          </div>}
           <div className="flex flex-wrap items-center gap-2 border-t pt-3">
             {Object.entries(run.categories).map(([code, n]) => <Button key={code} variant="outline" size="sm"
               onClick={() => { setUser(''); setFilters({ ...initial, slot: run.slot, category: code }) }}>
@@ -252,6 +296,8 @@ export default function AdminInputReviews() {
             <time className="text-xs tabular-nums text-muted-foreground">{stamp(item.created_at)}</time>
             <div className="flex flex-wrap gap-1 text-xs">
               <span className={cn('rounded-md px-2 py-1', item.status === 'flagged' ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300' : item.status === 'violation' ? 'bg-destructive/10 text-destructive' : item.status === 'approved' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-muted text-muted-foreground')}>{labels[item.status]}</span>
+              {item.risk ? <RiskBadge risk={item.risk} /> : aiStatus[item.ai_state] && <span className="py-1 text-muted-foreground">{aiStatus[item.ai_state]}</span>}
+              {item.ai_code && item.ai_code !== 'none' && !item.codes?.includes(item.ai_code) && <span className="py-1">{reasons[item.ai_code]?.[0]}</span>}
               {item.codes?.map(code => <span className="px-1 py-1" key={code}>{reasons[code]?.[0] ?? code}</span>)}
               {item.truncated && <span className="py-1 text-muted-foreground">已截断</span>}
             </div>

@@ -141,6 +141,8 @@ func sendMeasuredLLMRequest(c *gin.Context, ch *model.Channel, reqData map[strin
 	}
 	if matchedLLMRoute(c) == alphaSearchRoute {
 		setAlphaSearchHeaders(upReq, c.Request)
+	}
+	if matchedLLMRoute(c) == alphaSearchRoute || c.GetBool("internal_input_review") {
 		// Do not follow a redirect to another provider or an HTML login page.
 		client := http.Client{Transport: httpClient.Transport, Timeout: httpClient.Timeout}
 		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -151,7 +153,7 @@ func sendMeasuredLLMRequest(c *gin.Context, ch *model.Channel, reqData map[strin
 	}
 
 	var sanitizedHeaders map[string]string
-	if matchedLLMRoute(c) != alphaSearchRoute {
+	if matchedLLMRoute(c) != alphaSearchRoute && !c.GetBool("internal_input_review") {
 		sanitizedHeaders = make(map[string]string, len(upReq.Header))
 		for k, vals := range upReq.Header {
 			sanitizedHeaders[k] = strings.Join(vals, ", ")

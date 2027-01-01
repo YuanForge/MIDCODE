@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -23,23 +24,32 @@ import (
 // Lists contain metadata only. Fetching any retained text requires a separate,
 // audited request and a new retention check.
 const inputReviewListSQL = `WITH records AS MATERIALIZED (
- SELECT i.user_id,i.corr_id,i.part,i.created_at,i.truncated,r.slot,r.codes,
- CASE WHEN r.slot IS NULL THEN 'pending' WHEN r.decision<>'' THEN r.decision WHEN cardinality(r.codes)>0 THEN 'flagged' ELSE 'clear' END AS status
+ SELECT i.user_id,i.corr_id,i.part,i.created_at,i.truncated,r.slot,r.codes,r.ai_state,r.ai->>'risk' AS risk,r.ai->>'code' AS ai_code,
+ CASE WHEN r.slot IS NULL THEN 'pending' WHEN r.decision<>'' THEN r.decision WHEN cardinality(r.codes)>0 OR r.ai->>'risk' IN ('medium','high') THEN 'flagged' ELSE 'clear' END AS status
  FROM recent_user_inputs i LEFT JOIN input_review_results r USING(corr_id,part)
  WHERE ($1::bigint=0 OR i.user_id=$1) AND ($2::bigint=0 OR r.slot=$2)
 ), filtered AS (
- SELECT * FROM records WHERE ($3::text='all' OR status=$3) AND ($4::text='' OR $4=ANY(codes))
+ SELECT * FROM records WHERE ($3::text='all' OR status=$3) AND ($4::text='' OR $4=ANY(codes) OR $4=ai_code)
 ), page AS (
- SELECT * FROM filtered ORDER BY created_at DESC,corr_id,part LIMIT 25 OFFSET $5
+ SELECT * FROM filtered ORDER BY CASE WHEN status='flagged' THEN CASE risk WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 3 ELSE 2 END ELSE 4 END,created_at DESC,corr_id,part LIMIT 25 OFFSET $5
 ), runs AS (
- SELECT h.slot,h.checked_at,h.failed,h.scanned,h.flagged AS matched,h.categories,
+ SELECT h.slot,h.checked_at,h.failed,h.scanned,h.flagged AS matched,h.categories,h.ai_calls,h.ai_planned,
+ coalesce(s.ai_done,0) ai_done,coalesce(s.ai_high,0) ai_high,coalesce(s.ai_medium,0) ai_medium,
+ coalesce(s.ai_waiting,0) ai_waiting,coalesce(s.ai_failed,0) ai_failed,coalesce(s.ai_sampled,0) ai_sampled,
  coalesce(s.open_count,0) AS flagged,coalesce(s.open_users,0) AS flagged_users,
  coalesce(s.approved,0) approved,coalesce(s.violation,0) violation FROM input_review_runs h LEFT JOIN (
- SELECT r.slot,count(*) FILTER(WHERE r.decision='') open_count,
- count(DISTINCT i.user_id) FILTER(WHERE r.decision='') open_users,
+ SELECT r.slot,
+ count(*) FILTER(WHERE r.ai_state='done') ai_done,
+ count(*) FILTER(WHERE r.ai_state='done' AND cardinality(r.codes)=0) ai_sampled,
+ count(*) FILTER(WHERE r.ai->>'risk'='high') ai_high,
+ count(*) FILTER(WHERE r.ai->>'risk'='medium') ai_medium,
+ count(*) FILTER(WHERE r.ai_state IN ('queued','running','retry')) ai_waiting,
+ count(*) FILTER(WHERE r.ai_state='failed') ai_failed,
+ count(*) FILTER(WHERE r.decision='' AND (cardinality(r.codes)>0 OR r.ai->>'risk' IN ('medium','high'))) open_count,
+ count(DISTINCT i.user_id) FILTER(WHERE r.decision='' AND (cardinality(r.codes)>0 OR r.ai->>'risk' IN ('medium','high'))) open_users,
  count(*) FILTER(WHERE r.decision='approved') approved,count(*) FILTER(WHERE r.decision='violation') violation
  FROM input_review_results r JOIN recent_user_inputs i USING(corr_id,part)
- WHERE cardinality(r.codes)>0 GROUP BY r.slot) s ON s.slot=h.slot
+ WHERE cardinality(r.codes)>0 OR r.ai_state<>'' GROUP BY r.slot) s ON s.slot=h.slot
  WHERE checked_at>statement_timestamp()-interval '24 hours' ORDER BY slot DESC LIMIT 24
 )
 SELECT json_build_object(
@@ -48,7 +58,7 @@ SELECT json_build_object(
  'summary',(SELECT json_build_object('total',count(*),'pending',count(*) FILTER(WHERE status='pending'),
  'approved',count(*) FILTER(WHERE status='approved'),'violation',count(*) FILTER(WHERE status='violation'),
  'flagged',count(*) FILTER(WHERE status='flagged'),'users',count(DISTINCT user_id) FILTER(WHERE status='flagged')) FROM records),
- 'items',coalesce((SELECT json_agg(q ORDER BY created_at DESC,corr_id,part) FROM (
+ 'items',coalesce((SELECT json_agg(q ORDER BY CASE WHEN status='flagged' THEN CASE risk WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 3 ELSE 2 END ELSE 4 END,created_at DESC,corr_id,part) FROM (
  SELECT p.*,u.username FROM page p JOIN users u ON u.id=p.user_id) q),'[]'),
  'next',to_timestamp((floor(extract(epoch from now())/3600)+1)*3600)
 )`
@@ -106,11 +116,12 @@ func AdminInputDetail(c *gin.Context) {
 	var uid int64
 	var expires time.Time
 	var codes pq.StringArray
-	var decision, note string
+	var decision, note, aiState string
+	var rawAI []byte
 	var reviewer, version int64
 	var reviewed *time.Time
-	err := db.Engine.DB().DB.QueryRowContext(ctx, `SELECT i.user_id,i.input_text,i.created_at+interval '24 hours',r.codes,coalesce(r.decision,''),coalesce(r.note,''),coalesce(r.reviewer,0),r.reviewed_at,coalesce(r.revision,0)
- FROM recent_user_inputs i LEFT JOIN input_review_results r USING(corr_id,part) WHERE i.corr_id=$1 AND i.part=$2`, id.String(), part).Scan(&uid, &text, &expires, &codes, &decision, &note, &reviewer, &reviewed, &version)
+	err := db.Engine.DB().DB.QueryRowContext(ctx, `SELECT i.user_id,i.input_text,i.created_at+interval '24 hours',r.codes,coalesce(r.decision,''),coalesce(r.note,''),coalesce(r.reviewer,0),r.reviewed_at,coalesce(r.revision,0),coalesce(r.ai_state,''),r.ai
+ FROM recent_user_inputs i LEFT JOIN input_review_results r USING(corr_id,part) WHERE i.corr_id=$1 AND i.part=$2`, id.String(), part).Scan(&uid, &text, &expires, &codes, &decision, &note, &reviewer, &reviewed, &version, &aiState, &rawAI)
 	if errors.Is(err, sql.ErrNoRows) {
 		c.JSON(404, gin.H{"error": "记录不存在或已超过 24 小时"})
 		return
@@ -129,7 +140,11 @@ func AdminInputDetail(c *gin.Context) {
 		c.JSON(404, gin.H{"error": "记录已过期"})
 		return
 	}
-	c.JSON(200, gin.H{"text": text, "expires": expires, "hits": inputaudit.Locate(text, codes), "codes": []string(codes), "decision": decision, "note": note, "reviewer": reviewer, "reviewed_at": reviewed, "revision": version})
+	var ai *inputaudit.Assessment
+	if len(rawAI) > 0 && json.Unmarshal(rawAI, &ai) != nil {
+		ai = nil
+	}
+	c.JSON(200, gin.H{"text": text, "expires": expires, "ai_state": aiState, "ai": ai, "hits": inputaudit.LocateReview(text, codes, ai), "codes": []string(codes), "decision": decision, "note": note, "reviewer": reviewer, "reviewed_at": reviewed, "revision": version})
 }
 
 // A review is an annotation only. Never change user permissions or billing.
@@ -158,9 +173,10 @@ func AdminReviewDecision(c *gin.Context) {
 	var revision int64
 	err := db.Engine.DB().DB.QueryRowContext(ctx, `WITH saved AS (
  UPDATE input_review_results r SET decision=CASE WHEN $3='flagged' THEN '' ELSE $3 END,
+ ai_state=CASE WHEN r.ai_state IN ('running','queued','retry') THEN 'skipped' ELSE r.ai_state END,
  note=$4,reviewer=$5,reviewed_at=statement_timestamp(),revision=r.revision+1
  FROM recent_user_inputs i WHERE r.corr_id=$1 AND r.part=$2 AND (i.corr_id,i.part)=(r.corr_id,r.part)
- AND cardinality(r.codes)>0 AND r.revision=$6 RETURNING i.user_id,r.corr_id,r.part,r.revision
+ AND (cardinality(r.codes)>0 OR r.ai->>'risk' IN ('medium','high')) AND r.revision=$6 RETURNING i.user_id,r.corr_id,r.part,r.revision
  ), logged AS (
  INSERT INTO admin_audit_logs(admin_id,action,resource_type,resource_id,summary,detail,ip,created_at)
  SELECT $5,'review','input_review',user_id,'更新输入复核结论',jsonb_build_object('corr_id',corr_id,'part',part,'revision',revision),$7,now() FROM saved RETURNING id

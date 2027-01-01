@@ -16,7 +16,14 @@ type Hit struct {
 }
 
 func Locate(text string, codes []string) []Hit {
+	return LocateReview(text, codes, nil)
+}
+
+func LocateReview(text string, codes []string, ai *Assessment) []Hit {
 	hits := []Hit{}
+	if ai != nil && ai.End > ai.Start && ai.Start >= 0 && ai.End <= units(text) {
+		hits = append(hits, Hit{ai.Start, ai.End, []string{ai.Code, "ai"}})
+	}
 	if len(codes) == 0 {
 		return hits
 	}
@@ -57,8 +64,10 @@ func Locate(text string, codes []string) []Hit {
 		if n := len(merged); n > 0 && merged[n-1].End > h.Start {
 			prev := &merged[n-1]
 			prev.End = max(prev.End, h.End)
-			if !slices.Contains(prev.Codes, h.Codes[0]) {
-				prev.Codes = append(prev.Codes, h.Codes[0])
+			for _, code := range h.Codes {
+				if !slices.Contains(prev.Codes, code) {
+					prev.Codes = append(prev.Codes, code)
+				}
 			}
 		} else {
 			merged = append(merged, h)

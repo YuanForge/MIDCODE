@@ -31,6 +31,9 @@ func startJobs(ctx context.Context, cfg *config.Config) error {
 	service.StartUSDCNYExchangeRateSyncer(ctx)
 	if os.Getenv("MIDCODE_INPUT_AUDIT") == "1" {
 		inputaudit.Start(ctx, db.Engine.DB().DB)
+		if os.Getenv("MIDCODE_INPUT_AI") == "1" {
+			inputaudit.StartAI(ctx, db.Engine.DB().DB, handler.ReviewInputBatch)
+		}
 	}
 	handler.StartLLMLogBatchWriter(ctx)
 	taskresult.StartBatchWriter(ctx)

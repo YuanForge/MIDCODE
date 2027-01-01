@@ -43,3 +43,14 @@ ALTER TABLE input_review_results
     ADD COLUMN IF NOT EXISTS reviewer bigint,
     ADD COLUMN IF NOT EXISTS reviewed_at timestamptz,
     ADD COLUMN IF NOT EXISTS revision bigint NOT NULL DEFAULT 0;
+
+-- Batched AI review shares the input's lifetime. Only labels and original offsets persist.
+ALTER TABLE input_review_runs
+ ADD COLUMN IF NOT EXISTS ai_planned boolean NOT NULL DEFAULT false,
+ ADD COLUMN IF NOT EXISTS ai_calls integer NOT NULL DEFAULT 0;
+ALTER TABLE input_review_results
+ ADD COLUMN IF NOT EXISTS ai_state text NOT NULL DEFAULT '',
+ ADD COLUMN IF NOT EXISTS ai_attempts integer NOT NULL DEFAULT 0,
+ ADD COLUMN IF NOT EXISTS ai_at timestamptz,
+ ADD COLUMN IF NOT EXISTS ai jsonb;
+CREATE INDEX IF NOT EXISTS input_review_ai_queue ON input_review_results(slot) WHERE ai_state IN ('queued','running','retry');

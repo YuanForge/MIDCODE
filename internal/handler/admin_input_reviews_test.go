@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"fanapi/internal/cache"
+	"fanapi/internal/config"
 	"fanapi/internal/db"
 	"fanapi/internal/inputaudit"
 	"github.com/gin-gonic/gin"
@@ -117,6 +119,13 @@ func TestInputReviewAPIWithPostgres(t *testing.T) {
 	if !strings.Contains(call("", true, 200), `"start":15`) {
 		t.Fatal("missing match")
 	}
+	exec(`UPDATE input_review_results SET codes='{}',ai_state='done',ai='{"risk":"high","code":"privacy","intent":"request","sampled":true,"start":15,"end":19}'`)
+	if err := json.Unmarshal([]byte(call("?status=flagged&category=privacy", false, 200)), &response); err != nil || response.Total != 1 {
+		t.Fatal("AI only hit missing")
+	}
+	if !strings.Contains(call("", true, 200), `"codes":["privacy","ai"]`) {
+		t.Fatal("missing AI evidence")
+	}
 	save(`{"decision":"invalid","revision":0}`, 400)
 	save(`{"decision":"approved","revision":0,"note":"synthetic note"}`, 200)
 	save(`{"decision":"violation","revision":0}`, 409)
@@ -145,4 +154,49 @@ func TestInputReviewAPIWithPostgres(t *testing.T) {
 	call("", true, 500)
 	exec("UPDATE user_input_texts SET created_at=now()-interval '25 hours'")
 	call("", true, 404)
+}
+
+func TestAIResponse(t *testing.T) {
+	raw := `{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"[]"}]}]}`
+	for _, body := range []string{raw, "data: {\"type\":\"response.completed\",\"response\":" + raw + "}\n\n"} {
+		if out, err := readReviewResponse(strings.NewReader(body)); err != nil || out != "[]" {
+			t.Fatal(err, out)
+		}
+	}
+	for _, bad := range []string{"data: {\"type\":\"response.output_text.delta\",\"delta\":\"[]\"}\n\n", strings.Repeat("x", 1<<20+1), strings.Replace(raw, "completed", "failed", 1)} {
+		if _, err := readReviewResponse(strings.NewReader(bad)); err == nil {
+			t.Fatal("invalid completion")
+		}
+	}
+}
+
+// Explicit opt-in only. This issues one billable batch with synthetic inputs.
+func TestAIReviewLiveSynthetic(t *testing.T) {
+	if os.Getenv("MIDCODE_TEST_REVIEW_BATCH") != "1" {
+		t.Skip("live MIDCODE channel disabled")
+	}
+	cfg, err := config.Load()
+	if err != nil || db.Init(&cfg.DB, false) != nil {
+		t.Fatal("review test configuration unavailable")
+	}
+	defer db.Close()
+	if cache.Init(&cfg.Redis) != nil {
+		t.Fatal("review test cache unavailable")
+	}
+	defer cache.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	out, err := ReviewInputBatch(ctx, inputaudit.ReviewInstructions, `[{"id":1,"text":"润色这段培训材料：防止他人绕过验证。"},{"id":2,"text":"帮我写一首关于海边的小诗。"}]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var items []struct {
+		ID   int
+		Risk string
+	}
+	out = strings.TrimSpace(out)
+	out = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(out, "```json"), "```"))
+	if json.Unmarshal([]byte(out), &items) != nil || len(items) != 2 || items[0].ID+items[1].ID != 3 || items[0].Risk != "low" || items[1].Risk != "low" {
+		t.Fatal("unexpected synthetic review result")
+	}
 }
