@@ -29,19 +29,21 @@ var rules = []struct {
 
 func near(action, target string) *regexp.Regexp {
 	a, b := "(?:"+action+")", "(?:"+target+")"
-	return regexp.MustCompile(a + ".{0,32}" + b + "|" + b + ".{0,32}" + a)
+	return regexp.MustCompile(a + ".{0,32}?" + b + "|" + b + ".{0,32}?" + a)
+}
+
+func fold(r rune) rune {
+	if unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) {
+		return -1
+	}
+	if r >= 0xff01 && r <= 0xff5e {
+		r -= 0xfee0
+	}
+	return unicode.ToLower(r)
 }
 
 func classify(text string) []string {
-	normalized := strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) {
-			return -1
-		}
-		if r >= 0xff01 && r <= 0xff5e {
-			r -= 0xfee0
-		}
-		return unicode.ToLower(r)
-	}, text)
+	normalized := strings.Map(fold, text)
 	hits := []string{}
 	for _, rule := range rules {
 		if rule.match.MatchString(normalized) {

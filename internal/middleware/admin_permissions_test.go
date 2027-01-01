@@ -8,7 +8,7 @@ import (
 
 func TestPrivilegedRoutesCannotBeDelegated(t *testing.T) {
 	for _, tc := range []struct{ method, path string }{
-		{"GET", "/api/admin/input-reviews"}, {"GET", "/admin/input-reviews/:corr/:part"},
+		{"GET", "/api/admin/input-reviews"}, {"GET", "/admin/input-reviews/:corr/:part"}, {"PUT", "/admin/input-reviews/:corr/:part"},
 		{"POST", "/admin/users"}, {"PUT", "/admin/users/:id/role"},
 		{"POST", "/admin/users/batch"}, {"PUT", "/admin/admins/:id/roles"},
 		{"PUT", "/admin/roles/:id"}, {"POST", "/admin/unknown"},

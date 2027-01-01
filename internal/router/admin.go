@@ -100,6 +100,7 @@ func registerAdminRoutes(authed *gin.RouterGroup, deps Dependencies) {
 		admin.DELETE("/cards/:id", handler.DeleteCard)
 		admin.GET("/input-reviews", handler.AdminInputReviews)
 		admin.GET("/input-reviews/:corr/:part", handler.AdminInputDetail)
+		admin.PUT("/input-reviews/:corr/:part", handler.AdminReviewDecision)
 		admin.GET("/llm-logs", handler.AdminListLLMLogs)
 		admin.GET("/llm-logs/:id", handler.AdminGetLLMLog)
 		admin.GET("/settings", handler.GetSettings)

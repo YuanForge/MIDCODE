@@ -7,10 +7,11 @@ for (const width of [1440, 390]) {
     page.on('pageerror', err => errors.push(err.message))
     await page.addInitScript(() => localStorage.setItem('admin_token', 'fixture'))
     let details = 0
+    let saved = false
     const queries: URL[] = []
     const now = Date.now()
     const runs = Array.from({ length: 12 }, (_, i) => ({
-      slot: 100 - i, scanned: 420 - i * 19, flagged: i === 0 ? 3 : i % 4, flagged_users: 2, failed: false,
+      slot: 100 - i, scanned: 420 - i * 19, flagged: i === 0 ? 3 : i % 4, approved: 0, violation: 0, matched: 3, flagged_users: 2, failed: false,
       categories: { reverse: 2, bypass: 1 }, checked_at: new Date(now - i * 3600000).toISOString(),
     }))
     await page.route(url => url.pathname.startsWith('/api/'), async route => {
@@ -20,7 +21,7 @@ for (const width of [1440, 390]) {
       if (url.pathname === '/api/public/settings') json = { settings: { site_name: 'MIDCODE' } }
       if (url.pathname === '/api/admin/input-reviews') {
         queries.push(url)
-        json = { runs, summary: { total: 516, pending: 96, flagged: 3, users: 2 }, total: 516,
+        json = { runs, summary: { total: 516, pending: 96, flagged: 3, users: 2, approved: 0, violation: 0 }, total: 516,
           next: new Date(now + 3600000).toISOString(),
           items: Array.from({ length: 4 }, (_, i) => ({
             corr_id: 'a5311202-1111-1111-1111-12345678900' + i, user_id: 42 + i, part: 0,
@@ -30,8 +31,19 @@ for (const width of [1440, 390]) {
           })) }
       }
       if (url.pathname.startsWith('/api/admin/input-reviews/')) {
-        details++
-        json = { text: '<b>合成输入</b>', expires: new Date(now + 3600000).toISOString() }
+        if (route.request().method() === 'PUT') {
+          expect(route.request().postDataJSON()).toEqual({ decision: 'approved', note: '样本复核', revision: 0 })
+          saved = true
+        } else {
+          details++
+          const prefix = '合成测试行🧭\n'.repeat(380)
+          const phrase = '绕过验证'
+          const suffix = '<b>合成输入</b>\n'.repeat(180)
+          const text = prefix + phrase + suffix + phrase + prefix
+          json = { text, codes: ['bypass'], decision: '', revision: 0, note: '',
+            hits: [text.indexOf(phrase), text.lastIndexOf(phrase)].map(start => ({ start, end: start + phrase.length, codes: ['bypass'] })),
+            expires: new Date(now + 3600000).toISOString() }
+        }
       }
       await route.fulfill({ json })
     })
@@ -48,9 +60,21 @@ for (const width of [1440, 390]) {
     await page.getByLabel('风险类别').selectOption('reverse')
     await expect.poll(() => queries.at(-1)?.searchParams.get('category')).toBe('reverse')
     await page.getByRole('button', {name:'查看输入'}).first().click()
-    await expect(page.getByText('<b>合成输入</b>')).toBeVisible()
+    const selected = page.locator('mark[aria-current=true]')
+    await expect(selected).toHaveText('绕过验证')
+    await expect(selected).toBeInViewport()
+    await expect(page.locator('pre b')).toHaveCount(0)
+    await expect(page.locator('pre')).toContainText('<b>合成输入</b>')
+    await page.screenshot({ path: info.outputPath('hit.png'), animations: 'disabled' })
+    await page.getByRole('button', {name:'下一处'}).click()
+    await expect(page.getByText('命中 2 / 2')).toBeVisible()
+    await expect(selected).toBeInViewport()
+    await page.getByRole('button', {name:'上一处'}).click()
+    await expect(page.getByText('命中 1 / 2')).toBeVisible()
     expect(details).toBe(1)
-    await page.keyboard.press('Escape')
+    await page.getByLabel('复核备注').fill('样本复核')
+    await page.getByRole('button', {name:'确认正常'}).click()
+    await expect.poll(() => saved).toBe(true)
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await page.getByRole('button', { name: '重置' }).click()
     await expect.poll(() => queries.at(-1)?.searchParams.get('slot')).toBe('0')

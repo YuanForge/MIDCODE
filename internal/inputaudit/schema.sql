@@ -35,3 +35,11 @@ CREATE TABLE IF NOT EXISTS input_review_results (
 );
 CREATE INDEX IF NOT EXISTS input_review_slot ON input_review_results(slot);
 REVOKE ALL ON input_review_runs, input_review_results FROM PUBLIC;
+
+-- Manual decisions use the existing input lifetime, including cascade deletion.
+ALTER TABLE input_review_results
+    ADD COLUMN IF NOT EXISTS decision text NOT NULL DEFAULT '' CHECK (decision IN ('','approved','violation')),
+    ADD COLUMN IF NOT EXISTS note text NOT NULL DEFAULT '' CHECK (char_length(note)<=300),
+    ADD COLUMN IF NOT EXISTS reviewer bigint,
+    ADD COLUMN IF NOT EXISTS reviewed_at timestamptz,
+    ADD COLUMN IF NOT EXISTS revision bigint NOT NULL DEFAULT 0;

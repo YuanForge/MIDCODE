@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { ChevronRightIcon, Clock3Icon, RefreshCwIcon, SearchIcon, ShieldCheckIcon } from 'lucide-react'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { ChevronDownIcon, ChevronUpIcon, ChevronRightIcon, Clock3Icon, RefreshCwIcon, SearchIcon, ShieldCheckIcon } from 'lucide-react'
 
 import { PageHeader } from '@/components/shared/PageHeader'
 import { TablePagination } from '@/components/shared/TablePagination'
@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { useAsync } from '@/hooks/use-async'
-import { createHttpClient } from '@/lib/api/http'
+import { toast } from 'sonner'
+import { createHttpClient, getApiErrorMessage } from '@/lib/api/http'
 import { cn } from '@/lib/utils'
 
 const api = createHttpClient('admin')
@@ -20,7 +21,7 @@ const reasons: Record<string, [string, string]> = {
   fraud: ['诈骗与钓鱼', '制作或发送等表述与诈骗话术、钓鱼网站等内容相邻'],
   privacy: ['侵犯隐私', '曝光或人肉搜索等表述与住址、身份等个人信息相邻'],
 }
-const labels = { all: '全部', flagged: '待复核', pending: '待检测', clear: '未命中' }
+const labels = { all: '全部', flagged: '待复核', approved: '已通过', violation: '已违规', pending: '待检测', clear: '未命中' }
 type Status = keyof typeof labels
 type RecordItem = {
   user_id: number, username: string, corr_id: string, part: number, created_at: string,
@@ -28,11 +29,11 @@ type RecordItem = {
 }
 type Run = {
   slot: number, checked_at: string, scanned: number, flagged: number, failed: boolean,
-  flagged_users: number, categories: Record<string, number>
+  approved: number, violation: number, matched: number, flagged_users: number, categories: Record<string, number>
 }
 type Report = {
   runs: Run[], next: string, items: RecordItem[], total: number,
-  summary: { total: number, pending: number, flagged: number, users: number }
+  summary: { total: number, pending: number, flagged: number, users: number, approved: number, violation: number }
 }
 const date = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -41,36 +42,120 @@ const stamp = (value: string) => date.format(new Date(value))
 const selectStyle = 'h-9 max-w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring'
 const initial = { page: 1, user_id: '', category: '', status: 'all' as Status, slot: 0 }
 
-function InputDetail({ item, close }: { item: RecordItem, close: () => void }) {
-  // One audited read per opening, including StrictMode effect replays.
-  const request = useRef<Promise<{ text: string, expires: string }> | null>(null)
-  const { data, error, loading } = useAsync<{ text: string, expires: string } | null>(
-    () => request.current ??= api.get<{ text: string, expires: string }>(endpoint + '/' + item.corr_id + '/' + item.part), null,
-  )
+type Hit = { start: number, end: number, codes: string[] }
+type Detail = {
+  text: string, expires: string, hits: Hit[], codes: string[] | null,
+  decision: '' | 'approved' | 'violation', revision: number, note: string, reviewer: number, reviewed_at: string | null
+}
+
+function MarkedInput({ data }: { data: Detail }) {
+  const [position, setPosition] = useState(0)
+  const area = useRef<HTMLPreElement>(null)
+  const selected = useRef<HTMLElement>(null)
+  const hits = data.hits ?? []
+  const hit = hits[position]
+  const center = () => {
+    const box = area.current, mark = selected.current
+    if (!box || !mark) return
+    const top = mark.getBoundingClientRect().top - box.getBoundingClientRect().top
+    box.scrollTop += top - box.clientHeight / 3
+  }
+  useEffect(() => {
+    const box = area.current
+    if (!box || !hit) return
+    const observer = new ResizeObserver(center)
+    observer.observe(box)
+    const frame = requestAnimationFrame(center)
+    return () => { observer.disconnect(); cancelAnimationFrame(frame) }
+  }, [hit])
+  const label = (match: Hit) => match.codes.map(code => reasons[code]?.[0] ?? code).join('、')
+  return <div className="min-w-0 overflow-hidden rounded-xl border">
+    {hit && <div className="flex flex-wrap items-center justify-between gap-1 bg-amber-500/10 px-3 py-2">
+      <div className="min-w-0">
+        <strong className="text-sm">{label(hit)}</strong>
+        <span className="ml-2 text-xs tabular-nums" aria-live="polite">命中 {position + 1} / {hits.length}</span>
+      </div>
+      <div className="flex items-center gap-1">
+        <Button size="sm" variant="outline" aria-label="上一处" disabled={hits.length < 2}
+          onClick={() => setPosition((position + hits.length - 1) % hits.length)}><ChevronUpIcon /></Button>
+        <Button size="sm" variant="outline" onClick={center}>定位</Button>
+        <Button size="sm" variant="outline" aria-label="下一处" disabled={hits.length < 2}
+          onClick={() => setPosition((position + 1) % hits.length)}><ChevronDownIcon /></Button>
+      </div>
+      <p className="w-full text-xs leading-5 text-muted-foreground">{hit.codes.map(code => reasons[code]?.[1]).filter(Boolean).join('。')}</p>
+    </div>}
+    <pre ref={area} dir="auto" tabIndex={0} aria-label="用户输入原文" className="max-h-[min(40dvh,30rem)] overflow-auto overscroll-contain whitespace-pre-wrap bg-muted/40 p-4 font-sans text-sm leading-6 [overflow-wrap:anywhere]">
+      {hits.map((match, i) => <Fragment key={match.start}>
+        {data.text.slice(i ? hits[i-1].end : 0, match.start)}
+        <mark ref={i === position ? selected : undefined} aria-current={i === position ? 'true' : undefined} title={label(match)}
+          className={cn('rounded-sm box-decoration-clone font-semibold', i === position
+            ? 'bg-orange-300 text-orange-950 underline decoration-orange-700 decoration-2 underline-offset-2'
+            : 'bg-yellow-200 text-yellow-950')}>{data.text.slice(match.start, match.end)}</mark>
+      </Fragment>)}
+      {data.text.slice(hits.length ? hits[hits.length - 1].end : 0)}
+    </pre>
+  </div>
+}
+
+function Decision({ data, url, onSaved }: { data: Detail, url: string, onSaved: () => void }) {
+  const [note, setNote] = useState(data.note ?? '')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  async function save(decision: 'approved' | 'violation' | 'flagged') {
+    if (saving) return
+    setSaving(true)
+    try {
+      await api.put(url, { decision, note, revision: data.revision })
+      toast.success('复核结论已保存')
+      onSaved()
+    } catch (err) {
+      setError(getApiErrorMessage(err))
+      setSaving(false)
+    }
+  }
+  const current = data.decision || 'flagged'
+  return <div className="space-y-2 border-t pt-3">
+    <div className="flex flex-wrap items-center justify-between gap-1">
+      <strong>人工复核 · {labels[current]}</strong>
+      {data.reviewed_at && <span className="text-xs text-muted-foreground">管理员 #{data.reviewer} · {stamp(data.reviewed_at)}</span>}
+    </div>
+    <Input aria-label="复核备注" placeholder="复核备注（选填，最多 300 字）" maxLength={300} value={note} onChange={e => setNote(e.target.value)} />
+    {error && <p role="alert" className="text-destructive">{error}</p>}
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      <span className="mr-auto text-xs text-muted-foreground">仅更新结论，不会封号</span>
+      {data.decision && <Button size="sm" variant="ghost" disabled={saving} onClick={() => save('flagged')}>重新待复核</Button>}
+      <Button size="sm" variant="outline" disabled={saving} onClick={() => save('approved')}>确认正常</Button>
+      <Button size="sm" variant="destructive" disabled={saving} onClick={() => save('violation')}>确认违规</Button>
+    </div>
+  </div>
+}
+
+function InputDetail({ item, close, onSaved }: { item: RecordItem, close: () => void, onSaved: () => void }) {
+  const url = endpoint + '/' + item.corr_id + '/' + item.part
+  const request = useRef<Promise<Detail> | null>(null)
+  const { data, error, loading } = useAsync<Detail | null>(() => request.current ??= api.get<Detail>(url), null)
   useEffect(() => {
     if (!data) return
-    const timer = window.setTimeout(close, Math.max(0, Date.parse(data.expires) - Date.now()))
-    return () => clearTimeout(timer)
+    const remaining = () => Date.parse(data.expires) - Date.now()
+    const check = () => { if (remaining() <= 0) close() }
+    const timer = window.setTimeout(close, Math.max(0, remaining()))
+    document.addEventListener('visibilitychange', check)
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', check) }
   }, [data, close])
-  return <Dialog open onOpenChange={(open) => { if (!open) close() }}>
-    <DialogContent className="max-h-[88dvh] overflow-y-auto sm:max-w-2xl">
-      <DialogHeader>
+  return <Dialog open onOpenChange={open => { if (!open) close() }}>
+    <DialogContent className="max-h-[92dvh] min-w-0 gap-3 overflow-y-auto sm:max-w-3xl">
+      <DialogHeader className="min-w-0">
         <DialogTitle className="break-all">用户输入 · {item.username} #{item.user_id}</DialogTitle>
         <DialogDescription>{stamp(item.created_at)} 北京时间 · 本次查看会记入操作审计</DialogDescription>
       </DialogHeader>
-      <div className="min-w-0 space-y-3">
-        <p className="break-all text-xs text-muted-foreground">请求 ID　{item.corr_id} {item.part > 0 && ' · 第 ' + item.part + ' 条'}</p>
-        {item.codes?.map(code => <p key={code} className="rounded-xl bg-amber-500/10 p-3 leading-6">
-          <strong>{reasons[code]?.[0] ?? code}</strong>　{reasons[code]?.[1]}
-        </p>)}
-        {item.status !== 'flagged' && <p>{labels[item.status]}</p>}
-        {loading && <p>正在读取输入…</p>}
-        {error && <p role="alert">{error}</p>}
-        {data && <>
-          <pre dir="auto" className="max-h-[45dvh] overflow-auto whitespace-pre-wrap rounded-xl bg-muted/60 p-4 font-sans text-sm leading-6 [overflow-wrap:anywhere]">{data.text}</pre>
-          <p className="text-xs text-muted-foreground">{item.truncated && '内容已截断 · '}常见凭据已按规则遮盖 · {stamp(data.expires)} 到期</p>
-        </>}
-      </div>
+      <p className="min-w-0 break-all text-xs text-muted-foreground">请求 ID　{item.corr_id} {item.part > 0 && ' · 第 ' + item.part + ' 条'}</p>
+      {loading && <p>正在读取输入…</p>}
+      {error && <p role="alert">{error}</p>}
+      {data && <>
+        <MarkedInput data={data} />
+        <p className="text-xs text-muted-foreground">{item.truncated && '内容已截断 · '}常见凭据已按规则遮盖 · {stamp(data.expires)} 到期</p>
+        {data.codes?.length ? <Decision data={data} url={url} onSaved={onSaved} /> : <p>{labels[item.status]}</p>}
+      </>}
     </DialogContent>
   </Dialog>
 }
@@ -88,7 +173,8 @@ export default function AdminInputReviews() {
   const peak = Math.max(1, ...data?.runs.map(r => r.scanned) ?? [])
   const counts = data && {
     all: data.summary.total, flagged: data.summary.flagged, pending: data.summary.pending,
-    clear: data.summary.total - data.summary.flagged - data.summary.pending,
+    approved: data.summary.approved, violation: data.summary.violation,
+    clear: data.summary.total - data.summary.flagged - data.summary.pending - data.summary.approved - data.summary.violation,
   }
   useEffect(() => {
     const timer = window.setInterval(reload, 60000)
@@ -113,7 +199,8 @@ export default function AdminInputReviews() {
               </select>
               {run.failed ? <p role="alert" className="text-destructive">本批检测失败，未检测的记录将自动重试。</p> :
                 <p className="leading-8 tabular-nums">检测 {run.scanned.toLocaleString()} 条输入，涉及 <strong>{run.flagged_users}</strong> 名待复核用户
-                  <br /><strong className="mr-2 text-3xl tracking-tight">{run.flagged}</strong>条待复核</p>}
+                  <br /><strong className="mr-2 text-3xl tracking-tight">{run.flagged}</strong>条待复核
+                  <span className="ml-3 inline-block text-xs text-muted-foreground">已通过 {run.approved} · 已违规 {run.violation} · 初检命中 {run.matched}</span></p>}
             </div>
             <div>
               <div className="flex h-16 items-end justify-end gap-1" aria-label="各批次检测数量">
@@ -133,7 +220,7 @@ export default function AdminInputReviews() {
           </div>
           <div className="flex flex-wrap items-center gap-2 border-t pt-3">
             {Object.entries(run.categories).map(([code, n]) => <Button key={code} variant="outline" size="sm"
-              onClick={() => { setUser(''); setFilters({ ...initial, slot: run.slot, status: 'flagged', category: code }) }}>
+              onClick={() => { setUser(''); setFilters({ ...initial, slot: run.slot, category: code }) }}>
               {reasons[code]?.[0] ?? code} · {n}
             </Button>)}
             <Button variant="ghost" size="sm" className="ml-auto" onClick={() => choose(run.slot)}>查看本批记录<ChevronRightIcon /></Button>
@@ -146,7 +233,7 @@ export default function AdminInputReviews() {
           <form className="flex max-w-full flex-wrap items-center gap-1 sm:gap-2" onSubmit={e => { e.preventDefault(); filter({ user_id: user }) }}>
             <Input aria-label="用户 ID" placeholder="用户 ID" className="w-24 sm:w-32" inputMode="numeric" pattern="[1-9][0-9]*" value={user} onChange={e => setUser(e.target.value)} />
             <Button size="sm" type="submit"><SearchIcon />查询</Button>
-            <select aria-label="风险类别" className={cn(selectStyle, "max-sm:px-1.5 max-sm:text-xs")} value={filters.category} onChange={e => filter({ category: e.target.value, status: e.target.value ? 'flagged' : 'all' })}>
+            <select aria-label="风险类别" className={cn(selectStyle, "max-sm:px-1.5 max-sm:text-xs")} value={filters.category} onChange={e => filter({ category: e.target.value, status: 'all' })}>
               <option value="">全部类别</option>
               {Object.entries(reasons).map(([id, [name]]) => <option key={id} value={id}>{name}</option>)}
             </select>
@@ -156,7 +243,7 @@ export default function AdminInputReviews() {
         {filters.slot > 0 && <p className="text-sm text-muted-foreground">仅展示该批仍在保留期内的记录。<button className="text-primary underline" onClick={reset}>返回近 24 小时</button></p>}
         <div className="flex flex-wrap gap-1.5 sm:gap-2">
           {(Object.keys(labels) as Status[]).map(s => <Button key={s} className="px-2 text-xs sm:px-3 sm:text-sm" variant={filters.status === s ? 'default' : 'outline'} size="sm"
-            aria-pressed={filters.status === s} onClick={() => filter({ status: s, category: '' })}>{labels[s]} {counts?.[s]}</Button>)}
+            aria-pressed={filters.status === s} onClick={() => filter({ status: s, category: ['clear', 'pending'].includes(s) ? '' : filters.category })}>{labels[s]} {counts?.[s]}</Button>)}
         </div>
         <div className="divide-y rounded-2xl border border-glass-border bg-card/60" aria-busy={loading}>
           {!data.items.length && <p className="p-8 text-center text-muted-foreground">当前筛选下没有输入记录</p>}
@@ -164,7 +251,7 @@ export default function AdminInputReviews() {
             <button className="min-w-0 truncate text-left text-sm font-medium hover:underline" onClick={() => { const id = String(item.user_id); setUser(id); filter({ user_id: id }) }}>{item.username} <span className="text-muted-foreground">#{item.user_id}</span></button>
             <time className="text-xs tabular-nums text-muted-foreground">{stamp(item.created_at)}</time>
             <div className="flex flex-wrap gap-1 text-xs">
-              <span className={cn('rounded-md px-2 py-1', item.status === 'flagged' ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300' : 'bg-muted text-muted-foreground')}>{labels[item.status]}</span>
+              <span className={cn('rounded-md px-2 py-1', item.status === 'flagged' ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300' : item.status === 'violation' ? 'bg-destructive/10 text-destructive' : item.status === 'approved' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-muted text-muted-foreground')}>{labels[item.status]}</span>
               {item.codes?.map(code => <span className="px-1 py-1" key={code}>{reasons[code]?.[0] ?? code}</span>)}
               {item.truncated && <span className="py-1 text-muted-foreground">已截断</span>}
             </div>
@@ -174,6 +261,10 @@ export default function AdminInputReviews() {
         <TablePagination current={filters.page} total={data.total} pageSize={25} onChange={page => filter({ page })} />
       </section>
     </>}
-    {detail && <InputDetail item={detail} close={() => setDetail(null)} />}
+    {detail && <InputDetail item={detail} close={() => setDetail(null)} onSaved={() => {
+      setDetail(null)
+      if (filters.page > 1 && data?.items.length === 1) filter({ page: filters.page - 1 })
+      else reload()
+    }} />}
   </div>
 }

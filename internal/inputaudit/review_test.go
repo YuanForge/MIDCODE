@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"unicode/utf16"
 )
 
 func TestReviewRules(t *testing.T) {
@@ -63,7 +64,12 @@ func TestReviewPostgres(t *testing.T) {
 	run()
 	check("select count(*) from input_review_runs where scanned=1 and not failed", 1)
 	check("select count(*) from input_review_results", 150)
-	exec("delete from user_input_texts")
+	exec("UPDATE input_review_results SET decision='approved',note='synthetic';UPDATE user_input_texts SET created_at=now()-interval '25 hours';UPDATE input_review_runs SET checked_at=now()-interval '25 hours'")
+	if err := (&writer{db: db}).expire(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	check("SELECT count(*) FROM user_input_texts", 0)
+	check("SELECT count(*) FROM input_review_runs", 0)
 	check("select count(*) from input_review_results", 0)
 	exec("delete from input_review_runs;ALTER TABLE input_review_results RENAME TO offline")
 	if reviewHour(context.Background(), db) == nil {
@@ -73,4 +79,25 @@ func TestReviewPostgres(t *testing.T) {
 	exec("ALTER TABLE offline RENAME TO input_review_results")
 	run()
 	check("select count(*) from input_review_runs where not failed and scanned=0", 1)
+}
+
+func TestLocate(t *testing.T) {
+	text := "🧭文档\n绕 过\u200b登录　再绕过鉴权，然后 ＢＹＰＡＳＳ captcha。逆向客户端"
+	spans := Locate(text, []string{"bypass"})
+	units := utf16.Encode([]rune(text))
+	if len(spans) != 3 {
+		t.Fatal(spans)
+	}
+	for i, want := range []string{"绕 过\u200b登录", "绕过鉴权", "ＢＹＰＡＳＳ captcha"} {
+		span := spans[i]
+		if string(utf16.Decode(units[span.Start:span.End])) != want {
+			t.Fatal(span)
+		}
+	}
+	if len(Locate(text, nil)) != 0 {
+		t.Fatal("unreviewed text must not be marked")
+	}
+	if hits := Locate("逆向绕过客户端登录", []string{"reverse", "bypass"}); len(hits) != 1 || len(hits[0].Codes) != 2 {
+		t.Fatal(hits)
+	}
 }

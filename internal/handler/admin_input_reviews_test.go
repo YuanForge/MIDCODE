@@ -17,7 +17,7 @@ import (
 
 func TestInputReviewAccess(t *testing.T) {
 	for _, id := range []int64{0, 2, 99} {
-		for _, fn := range []gin.HandlerFunc{AdminInputReviews, AdminInputDetail} {
+		for _, fn := range []gin.HandlerFunc{AdminInputReviews, AdminInputDetail, AdminReviewDecision} {
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)
 			c.Set("user_id", id)
@@ -100,7 +100,48 @@ func TestInputReviewAPIWithPostgres(t *testing.T) {
 	if err := conn.QueryRow("SELECT count(*) FROM admin_audit_logs WHERE admin_id=1 AND resource_id=8 AND detail::text NOT LIKE '%private sample%'").Scan(&n); err != nil || n != 1 {
 		t.Fatal(err, n)
 	}
+	save := func(payload string, want int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Set("user_id", int64(1))
+		c.Set("role", "admin")
+		c.Params = gin.Params{{Key: "corr", Value: "fe01ce2a7fbac8fafaed7c982a04e229"}, {Key: "part", Value: "0"}}
+		c.Request = httptest.NewRequest("PUT", "/admin/input-reviews", strings.NewReader(payload))
+		c.Request.Header.Set("Content-Type", "application/json")
+		AdminReviewDecision(c)
+		if w.Code != want {
+			t.Fatalf("decision status %d want %d: %s", w.Code, want, w.Body.String())
+		}
+	}
+	if !strings.Contains(call("", true, 200), `"start":15`) {
+		t.Fatal("missing match")
+	}
+	save(`{"decision":"invalid","revision":0}`, 400)
+	save(`{"decision":"approved","revision":0,"note":"synthetic note"}`, 200)
+	save(`{"decision":"violation","revision":0}`, 409)
+	if !strings.Contains(call("", true, 200), "synthetic note") {
+		t.Fatal("missing saved note")
+	}
+	if err := conn.QueryRow("SELECT count(*) FROM admin_audit_logs WHERE detail::text LIKE '%synthetic note%'").Scan(&n); err != nil || n != 0 {
+		t.Fatal("leaked note")
+	}
+	if err := json.Unmarshal([]byte(call("?status=approved", false, 200)), &response); err != nil || response.Total != 1 {
+		t.Fatal("approved filter")
+	}
+	if err := json.Unmarshal([]byte(call("?status=flagged", false, 200)), &response); err != nil || response.Total != 0 {
+		t.Fatal("still pending")
+	}
+	save(`{"decision":"violation","revision":1}`, 200)
+	save(`{"decision":"flagged","revision":2}`, 200)
+	exec("UPDATE user_input_texts SET created_at=now()-interval '25 hours'")
+	save(`{"decision":"violation","revision":3}`, 409)
+	exec("UPDATE user_input_texts SET created_at=now()")
 	exec("DROP TABLE admin_audit_logs")
+	save(`{"decision":"approved","revision":3}`, 500)
+	if err := conn.QueryRow("SELECT revision FROM input_review_results").Scan(&n); err != nil || n != 3 {
+		t.Fatal("failed audit must roll back")
+	}
 	call("", true, 500)
 	exec("UPDATE user_input_texts SET created_at=now()-interval '25 hours'")
 	call("", true, 404)
