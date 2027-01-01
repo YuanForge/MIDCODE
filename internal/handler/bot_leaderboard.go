@@ -12,11 +12,15 @@ import (
 )
 
 // Rank the same request-attributed daily credits as the user and admin dashboards.
-const botDailyLeaderboardQuery = `WITH ranked AS (
- SELECT u.id AS user_id, COALESCE(u.username,'') AS username, d.credits AS consumed
- FROM dashboard_credit_daily d JOIN users u ON u.id=d.user_id
- WHERE d.day=$1::date AND d.credits > 0
- ORDER BY d.credits DESC, u.id ASC LIMIT 10
+const botDailyLeaderboardQuery = `WITH totals AS (
+ SELECT user_id, SUM(credits) AS consumed
+ FROM dashboard_credit_daily
+ WHERE day >= $1::date AND day < $2::date
+ GROUP BY user_id HAVING SUM(credits) > 0
+), ranked AS (
+ SELECT u.id AS user_id, COALESCE(u.username,'') AS username, t.consumed
+ FROM totals t JOIN users u ON u.id=t.user_id
+ ORDER BY t.consumed DESC, u.id ASC LIMIT 10
 )
 SELECT r.user_id,r.username,r.consumed,q.qq
 FROM ranked r LEFT JOIN user_qq_bindings q ON q.user_id=r.user_id
@@ -37,6 +41,24 @@ func botLeaderboardDay(raw string, now time.Time) (time.Time, time.Time, error) 
 	return day, day.AddDate(0, 0, 1), nil
 }
 
+func botLeaderboardPeriod(date, period string, now time.Time) (time.Time, time.Time, error) {
+	if period == "" {
+		return botLeaderboardDay(date, now)
+	}
+	if date != "" {
+		return time.Time{}, time.Time{}, errors.New("date 和 period 不能同时指定")
+	}
+	week, yesterday, today := botDateRange(now)
+	switch period {
+	case "yesterday":
+		return yesterday, today, nil
+	case "7d":
+		return week, today, nil
+	default:
+		return time.Time{}, time.Time{}, errors.New("period 仅支持 yesterday 或 7d")
+	}
+}
+
 type botLeaderboardEntry struct {
 	Rank        int     `json:"rank"`
 	UserID      int64   `json:"user_id"`
@@ -52,13 +74,13 @@ func BotDailyLeaderboard(c *gin.Context) {
 		return
 	}
 	now := time.Now()
-	start, end, err := botLeaderboardDay(c.Query("date"), now)
+	start, end, err := botLeaderboardPeriod(c.Query("date"), c.Query("period"), now)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 	rows, err := db.Engine.DB().QueryContext(ctx, botDailyLeaderboardQuery,
-		start.Format("2006-01-02"))
+		start.Format("2006-01-02"), end.Format("2006-01-02"))
 	if err != nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "排行榜暂不可用，请稍后重试"})
 		return
