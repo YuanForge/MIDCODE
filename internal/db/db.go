@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"fanapi/internal/config"
+	"fanapi/internal/inputaudit"
 	"fanapi/internal/model"
 
 	_ "github.com/lib/pq"
@@ -120,6 +121,11 @@ func Init(cfg *config.DBConfig, migrate bool) error {
 		return err
 	}
 
+	if os.Getenv("MIDCODE_INPUT_AUDIT") == "1" {
+		if _, err := Engine.DB().DB.Exec(inputaudit.Schema); err != nil {
+			return fmt.Errorf("input audit schema: %w", err)
+		}
+	}
 	if err := EnsureWebSessions(); err != nil {
 		return err
 	}

@@ -12,6 +12,7 @@ import (
 
 	"fanapi/internal/billing"
 	"fanapi/internal/db"
+	"fanapi/internal/inputaudit"
 	"fanapi/internal/model"
 	"fanapi/internal/mq"
 	"fanapi/internal/script"
@@ -142,6 +143,7 @@ func bindAudioRequest(bodyBytes []byte) (*model.AudioRequest, error) {
 // reqData 是平台标准格式的 map（由 bind* + ToMap() 产生），包含 size、aspect_ratio 等字段。
 // 计费在此精确完成（size+aspect_ratio 已知）；worker 内执行 request_script 再转为 vendor 格式。
 func createTask(c *gin.Context, taskType string, reqData map[string]interface{}) {
+	input := inputaudit.Capture(reqData, taskType)
 	userID := c.MustGet("user_id").(int64)
 	apiKeyID, _ := c.Get("api_key_id")
 	var apiKeyIDVal int64
@@ -374,6 +376,7 @@ func createTask(c *gin.Context, taskType string, reqData map[string]interface{})
 		return
 	}
 
+	inputaudit.Submit(userID, corrID, 0, input)
 	natSubject := mq.TaskSubject(taskType, channelID)
 	job := &model.TaskJob{
 		TaskID:          task.ID,

@@ -7,10 +7,13 @@ import (
 	"time"
 
 	"fanapi/internal/billing"
+	"fanapi/internal/inputaudit"
 )
 
 // requestPerformance measures each request, including one turn of a reused websocket.
 type requestPerformance struct {
+	// Shared across channel retries. Cleared after the first logged attempt.
+	pendingInput                          inputaudit.Text
 	started, first, firstText             time.Time
 	readDone, firstAttempt                time.Time
 	holdStarted, holdCharged, holdWritten time.Time

@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"fanapi/internal/billing"
+	"fanapi/internal/inputaudit"
 	"fanapi/internal/model"
 	"fanapi/internal/protocol"
 	"fanapi/internal/script"
@@ -284,6 +285,7 @@ func handleWSResponseCreate(c *gin.Context, conn *websocket.Conn, responseData m
 		Status:                 "pending",
 	}
 	enqueueLLMLogInsert(*llmLog)
+	inputaudit.Submit(userID, corrID, 0, inputaudit.Capture(responseData, protocolResponses))
 
 	var usageForSettle map[string]interface{}
 	var settlementErr error

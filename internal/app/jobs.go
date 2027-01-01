@@ -3,10 +3,13 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
 
 	"fanapi/internal/billing"
 	"fanapi/internal/config"
+	"fanapi/internal/db"
 	"fanapi/internal/handler"
+	"fanapi/internal/inputaudit"
 	"fanapi/internal/service"
 	"fanapi/internal/taskresult"
 )
@@ -26,6 +29,9 @@ func startJobs(ctx context.Context, cfg *config.Config) error {
 	service.StartBillingRefundJobWorker(ctx)
 	service.StartBillingPostBillingJobWorker(ctx)
 	service.StartUSDCNYExchangeRateSyncer(ctx)
+	if os.Getenv("MIDCODE_INPUT_AUDIT") == "1" {
+		inputaudit.Start(ctx, db.Engine.DB().DB)
+	}
 	handler.StartLLMLogBatchWriter(ctx)
 	taskresult.StartBatchWriter(ctx)
 	taskresult.StartPoller(ctx)

@@ -17,6 +17,7 @@ import (
 
 	"fanapi/internal/billing"
 	"fanapi/internal/db"
+	"fanapi/internal/inputaudit"
 	"fanapi/internal/model"
 	"fanapi/internal/notify"
 	"fanapi/internal/protocol"
@@ -382,6 +383,15 @@ func llmProxy(c *gin.Context) {
 		return
 	}
 
+	kind := c.GetString("client_proto")
+	if isAlphaSearch {
+		kind = "search"
+	} else if isOpenAIImageRoute(matchedLLMRoute(c)) {
+		kind = "image"
+	} else if kind == "" {
+		kind = protocolOpenAI
+	}
+	performance.pendingInput = inputaudit.Capture(reqData, kind)
 	if !isAlphaSearch && c.GetString("client_proto") == protocolResponses {
 		if removed := omitAmbientBrowserOutputs(reqData); removed > 0 {
 			body, err := json.Marshal(reqData)
@@ -823,6 +833,8 @@ func llmProxyWithChannel(c *gin.Context, ch *model.Channel, reqData map[string]i
 		Status:         "pending",
 	}
 	enqueueLLMLogInsert(*llmLog)
+	inputaudit.Submit(userID, corrID, 0, performance.pendingInput)
+	performance.pendingInput = inputaudit.Text{}
 
 	// 6. 号池 Key 已在步骤1分配，直接发送上游请求
 	// 7. 发送上游请求

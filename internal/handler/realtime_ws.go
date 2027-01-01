@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"fanapi/internal/billing"
+	"fanapi/internal/inputaudit"
 	"fanapi/internal/model"
 	"fanapi/internal/script"
 	"fanapi/internal/service"
@@ -211,6 +213,7 @@ func RealtimeWSProxy(c *gin.Context) {
 	})
 
 	session := newRealtimeProxySession()
+	session.userID, session.corrID = userID, corrID
 	err = proxyRealtimeEvents(c.Request.Context(), clientConn, upConn, session)
 	if err != nil {
 		service.RecordChannelError(c.Request.Context(), ch.ID)
@@ -349,6 +352,9 @@ func applyRealtimeQueryAuth(targetURL string, ch *model.Channel, poolKeyVal stri
 }
 
 type realtimeProxySession struct {
+	userID         int64
+	corrID         string
+	inputPart      int
 	mu             sync.Mutex
 	clientLog      []string
 	upstreamLog    []string
@@ -365,6 +371,19 @@ func newRealtimeProxySession() *realtimeProxySession {
 func (s *realtimeProxySession) recordClient(msg []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if inputaudit.Enabled() && s.userID > 0 && len(msg) <= 1<<20 && bytes.Contains(msg, []byte("conversation.item.create")) {
+		var event struct {
+			Type string
+			Item map[string]any
+		}
+		if json.Unmarshal(msg, &event) == nil && event.Type == "conversation.item.create" {
+			text := inputaudit.Capture(map[string]any{"input": []any{event.Item}}, protocolResponses)
+			if text.Value != "" {
+				s.inputPart++
+				inputaudit.Submit(s.userID, s.corrID, s.inputPart, text)
+			}
+		}
+	}
 	s.clientLogBytes = appendLogMessage(&s.clientLog, s.clientLogBytes, msg)
 }
 
