@@ -8,6 +8,7 @@ for (const width of [1440, 390]) {
     await page.addInitScript(() => localStorage.setItem('admin_token', 'fixture'))
     let details = 0
     let saved = false
+    let highSaved = false
     const queries: URL[] = []
     const now = Date.now()
     const runs = Array.from({ length: 12 }, (_, i) => ({
@@ -22,19 +23,24 @@ for (const width of [1440, 390]) {
       if (url.pathname === '/api/admin/input-reviews') {
         queries.push(url)
         const status = url.searchParams.get('status')
-        json = { runs, summary: { total: 516, pending: 96, flagged: saved ? 0 : 2, users: saved ? 0 : 2, approved: saved ? 2 : 0, violation: 0, clear: 417, failed: 0, high: 1 }, total: saved ? 0 : 2,
+        json = { runs, summary: { total: 516, pending: 96, flagged: saved ? 0 : 2, users: saved ? 0 : 2, approved: saved ? 2 : 0, violation: 0, clear: 417, failed: 0, high: highSaved ? 0 : 1 }, total: saved ? 0 : 2,
           next: new Date(now + 3600000).toISOString(),
           items: Array.from({ length: 4 }, (_, i) => ({
             corr_id: 'a5311202-1111-1111-1111-12345678900' + i, user_id: 42 + i, part: 0,
             username: ['示例用户', '演示账号', '示例用户三', '示例用户四'][i], created_at: new Date(now - i * 80000).toISOString(),
             status: ['flagged', 'high', 'clear', 'flagged'][i], codes: [['reverse'], null, [], ['bypass']][i],
             risk: i === 1 ? 'high' : i === 2 ? null : 'medium', truncated: i === 3, slot: 100,
-          })).filter(item => !saved && (status === 'all' || status === item.status)) }
+          })).filter(item => !saved && !(highSaved && item.status === 'high') && (status === 'all' || status === item.status)) }
       }
       if (url.pathname.startsWith('/api/admin/input-reviews/')) {
         if (route.request().method() === 'PUT') {
-          expect(route.request().postDataJSON()).toEqual({ decision: 'approved', note: '样本复核', revision: 0 })
-          saved = true
+          if (url.pathname.endsWith('001/0')) {
+            expect(route.request().postDataJSON()).toEqual({ decision: 'approved', note: '误报', revision: 0 })
+            highSaved = true
+          } else {
+            expect(route.request().postDataJSON()).toEqual({ decision: 'approved', note: '样本复核', revision: 0 })
+            saved = true
+          }
         } else {
           details++
           const prefix = '合成测试行🧭\n'.repeat(380)
@@ -42,7 +48,7 @@ for (const width of [1440, 390]) {
           const suffix = '<b>合成输入</b>\n'.repeat(180)
           const text = prefix + phrase + suffix + phrase + prefix
           const high = url.pathname.endsWith('001/0')
-          json = { text, ai_state: 'done', ai: { risk: high ? 'high' : 'medium', model: 'gpt-6-luna', sampled: true, excerpt: true, code: 'bypass', intent: high ? 'request' : 'unclear' }, codes: [], decision: '', revision: 0, note: '',
+          json = { text, can_decide: true, ai_state: 'done', ai: { risk: high ? 'high' : 'medium', harm: high ? 'unauthorized' : undefined, model: 'gpt-6-luna', sampled: true, excerpt: true, code: 'bypass', intent: high ? 'request' : 'unclear' }, codes: [], decision: '', revision: 0, note: '',
             hits: [text.indexOf(phrase), text.lastIndexOf(phrase)].map(start => ({ start, end: start + phrase.length, codes: start === text.indexOf(phrase) ? ['bypass', 'ai'] : ['bypass'] })),
             expires: new Date(now + 3600000).toISOString() }
         }
@@ -64,8 +70,13 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('button', { name: '查看输入' })).toHaveCount(1)
     await page.getByRole('button', { name: '查看输入' }).click()
     await expect(page.getByText(/抽查 · gpt-6-luna/)).toBeVisible()
-    await expect(page.getByRole('button', { name: '确认正常' })).toHaveCount(0)
-    await page.keyboard.press('Escape')
+    await expect(page.getByText('人工复核 · 尚未确认')).toBeVisible()
+    await expect(page.getByRole('button', { name: '确认违规' })).toBeVisible()
+    await page.getByLabel('复核备注').fill('误报')
+    await page.getByRole('button', { name: '确认正常' }).click()
+    await expect.poll(() => highSaved).toBe(true)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'AI 高风险 0' })).toBeVisible()
     await page.getByRole('button', { name: '待复核 2', exact: true }).click()
     await page.getByLabel('用户 ID').fill('42')
     await page.getByRole('button', { name: '查询', exact: true }).click()

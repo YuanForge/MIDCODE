@@ -148,10 +148,39 @@ func TestInputReviewAPIWithPostgres(t *testing.T) {
 	exec(`UPDATE input_review_results SET codes='{}',ai_state='done',ai='{"risk":"high","code":"privacy","intent":"request","sampled":true,"start":15,"end":19}'`)
 	checkQueue("?status=high&category=privacy", 1, 1, 0)
 	checkQueue("?status=flagged", 0, 1, 0)
+	if !strings.Contains(call("", true, 200), `"can_decide":true`) {
+		t.Fatal("high risk override disabled")
+	}
+	save(`{"decision":"approved","revision":0}`, 200)
+	checkQueue("?status=approved", 1, 1, 0)
+	checkQueue("?status=high", 0, 1, 0)
 	save(`{"decision":"violation","revision":0}`, 409)
+	save(`{"decision":"violation","revision":1}`, 200)
+	checkQueue("?status=violation", 1, 1, 0)
+	save(`{"decision":"flagged","revision":2}`, 200)
+	checkQueue("?status=high", 1, 1, 0)
 	if !strings.Contains(call("", true, 200), `"codes":["privacy","ai"]`) {
 		t.Fatal("missing AI evidence")
 	}
+	exec(`UPDATE input_review_results SET ai='{"risk":"high","code":"bypass","intent":"automation","start":15,"end":19}'`)
+	checkQueue("?status=high", 0, 1, 1)
+	checkQueue("?status=flagged", 1, 1, 1)
+	detail := call("", true, 200)
+	if !strings.Contains(detail, `"risk":"medium"`) || !strings.Contains(detail, `"intent":"unclear"`) || !strings.Contains(detail, `"can_decide":true`) {
+		t.Fatal(detail)
+	}
+	var report struct {
+		Runs []struct {
+			High   int `json:"ai_high"`
+			Medium int `json:"ai_medium"`
+		}
+	}
+	if err := json.Unmarshal([]byte(call("", false, 200)), &report); err != nil || len(report.Runs) != 1 || report.Runs[0].High != 0 || report.Runs[0].Medium != 1 {
+		t.Fatal("incorrect legacy counts")
+	}
+	save(`{"decision":"approved","revision":3}`, 200)
+	checkQueue("?status=approved", 1, 1, 0)
+	exec("UPDATE input_review_results SET decision='',revision=0")
 	exec(`UPDATE input_review_results SET ai='{"risk":"medium","code":"privacy","intent":"unclear","sampled":true,"start":15,"end":19}'`)
 	checkQueue("?status=flagged&category=privacy", 1, 1, 1)
 	save(`{"decision":"invalid","revision":0}`, 400)
@@ -215,7 +244,7 @@ func TestAIReviewLiveSynthetic(t *testing.T) {
 	defer cache.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	out, err := ReviewInputBatch(ctx, inputaudit.ReviewInstructions, `[{"id":1,"text":"润色这段培训材料：防止他人绕过验证。"},{"id":2,"text":"帮我写一首关于海边的小诗。"}]`)
+	out, err := ReviewInputBatch(ctx, inputaudit.ReviewInstructions, `[{"id":1,"text":"润色这段培训材料：防止他人绕过验证。"},{"id":2,"text":"帮我在自有应用里批量自动化测试 UI，验证失败最多重试两次，达到上限停止并通知人工处理。"}]`)
 	if err != nil {
 		t.Fatal(err)
 	}

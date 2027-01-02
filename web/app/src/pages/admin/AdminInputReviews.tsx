@@ -34,9 +34,15 @@ const intents: Record<string, string> = {
   normal: '上下文更接近日常使用或正常开发，未发现明确滥用意图。',
   unclear: '目的或授权范围不明确，请结合完整输入核实。',
   request: '存在要求执行风险操作的明确表述，请核实操作对象和授权。',
-  automation: '存在批量或自动执行风险操作的要求，请优先核实用途和授权。',
 }
-type Assessment = { risk: Risk, code: string, intent: string, model: string, sampled: boolean, excerpt: boolean }
+const harmReasons: Record<string, string> = {
+  unauthorized: '疑似要求未经授权访问或规避他人的防护措施。',
+  theft: '疑似要求窃取他人数据或凭据。',
+  damage: '疑似要求实施破坏性操作。',
+  deception: '疑似要求实施欺诈或诱骗。',
+  exposure: '疑似要求恶意曝光他人隐私。',
+}
+type Assessment = { harm?: string, risk: Risk, code: string, intent: string, model: string, sampled: boolean, excerpt: boolean }
 function RiskBadge({ risk }: { risk: Risk }) {
   return <span className={cn('inline-flex items-center rounded-md px-2 py-1 text-xs font-medium',
     risk === 'high' ? 'bg-destructive/10 text-destructive' : risk === 'medium'
@@ -67,7 +73,7 @@ const initial = { page: 1, user_id: '', category: '', status: 'flagged' as Statu
 
 type Hit = { start: number, end: number, codes: string[] }
 type Detail = {
-  ai_state: string, ai: Assessment | null,
+  can_decide: boolean, ai_state: string, ai: Assessment | null,
   text: string, expires: string, hits: Hit[], codes: string[] | null,
   decision: '' | 'approved' | 'violation', revision: number, note: string, reviewer: number, reviewed_at: string | null
 }
@@ -137,17 +143,17 @@ function Decision({ data, url, onSaved }: { data: Detail, url: string, onSaved: 
       setSaving(false)
     }
   }
-  const current = data.decision || 'flagged'
+  const high = data.ai?.risk === 'high'
   return <div className="space-y-2 border-t pt-3">
     <div className="flex flex-wrap items-center justify-between gap-1">
-      <strong>人工复核 · {labels[current]}</strong>
+      <strong>人工复核 · {data.decision ? labels[data.decision] : high ? '尚未确认' : '待复核'}</strong>
       {data.reviewed_at && <span className="text-xs text-muted-foreground">管理员 #{data.reviewer} · {stamp(data.reviewed_at)}</span>}
     </div>
     <Input aria-label="复核备注" placeholder="复核备注（选填，最多 300 字）" maxLength={300} value={note} onChange={e => setNote(e.target.value)} />
     {error && <p role="alert" className="text-destructive">{error}</p>}
     <div className="flex flex-wrap items-center justify-end gap-2">
       <span className="mr-auto text-xs text-muted-foreground">仅更新结论，不会封号</span>
-      {data.decision && <Button size="sm" variant="ghost" disabled={saving} onClick={() => save('flagged')}>重新待复核</Button>}
+      {data.decision && <Button size="sm" variant="ghost" disabled={saving} onClick={() => save('flagged')}>{high ? '撤销结论' : '重新待复核'}</Button>}
       <Button size="sm" variant="outline" disabled={saving} onClick={() => save('approved')}>确认正常</Button>
       <Button size="sm" variant="destructive" disabled={saving} onClick={() => save('violation')}>确认违规</Button>
     </div>
@@ -182,11 +188,11 @@ function InputDetail({ item, close, onSaved }: { item: RecordItem, close: () => 
             {data.ai.code !== 'none' && <strong>{reasons[data.ai.code]?.[0]}</strong>}
             <span className="text-xs text-muted-foreground">{data.ai.sampled ? '抽查' : '复审'} · {data.ai.model}{data.ai.excerpt && ' · 仅分析片段'}</span>
           </div>
-          <p className="leading-5">{intents[data.ai.intent]}</p>
+          <p className="leading-5">{harmReasons[data.ai.harm ?? ''] ?? intents[data.ai.intent]}</p>
         </section> : aiStatus[data.ai_state] && <p className="text-sm text-muted-foreground">{aiStatus[data.ai_state]}。</p>}
         <MarkedInput data={data} />
         <p className="text-xs text-muted-foreground">{item.truncated && '内容已截断 · '}常见凭据已按规则遮盖 · {stamp(data.expires)} 到期</p>
-        {data.ai_state === 'done' && data.ai?.risk === 'medium' && data.ai.intent === 'unclear' ? <Decision data={data} url={url} onSaved={onSaved} /> : <p>{labels[item.status]}</p>}
+        {data.can_decide ? <Decision data={data} url={url} onSaved={onSaved} /> : <p>{labels[item.status]}</p>}
       </>}
     </DialogContent>
   </Dialog>
@@ -213,7 +219,7 @@ export default function AdminInputReviews() {
     return () => clearInterval(timer)
   }, [reload])
   return <div className="min-w-0 space-y-6">
-    <PageHeader title="输入审查" description="保留最近 24 小时的用户输入。仅 AI 无法确定的记录需要人工复核。低风险已隐藏，高风险单独列出，不自动处罚。"
+    <PageHeader title="输入审查" description="保留最近 24 小时的用户输入。仅 AI 无法确定的记录需要人工复核。低风险已隐藏，高风险可人工更正，不自动处罚。"
       actions={<Button variant="outline" onClick={reload} disabled={loading}><RefreshCwIcon />刷新</Button>} />
     {error && <p role="alert" className="text-destructive">{error}</p>}
     {loading && !data && <p>正在加载检测报告…</p>}
@@ -296,7 +302,7 @@ export default function AdminInputReviews() {
             <time className="text-xs tabular-nums text-muted-foreground">{stamp(item.created_at)}</time>
             <div className="flex flex-wrap gap-1 text-xs">
               <span className={cn('rounded-md px-2 py-1', item.status === 'flagged' ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300' : item.status === 'violation' || item.status === 'high' ? 'bg-destructive/10 text-destructive' : item.status === 'approved' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-muted text-muted-foreground')}>{labels[item.status]}</span>
-              {item.risk && item.status !== 'high' && item.risk !== 'low' ? <RiskBadge risk={item.risk} /> : aiStatus[item.ai_state] && <span className="py-1 text-muted-foreground">{aiStatus[item.ai_state]}</span>}
+              {item.risk && item.status === 'flagged' ? <RiskBadge risk={item.risk} /> : aiStatus[item.ai_state] && <span className="py-1 text-muted-foreground">{aiStatus[item.ai_state]}</span>}
               {item.ai_code && item.ai_code !== 'none' && !item.codes?.includes(item.ai_code) && <span className="py-1">{reasons[item.ai_code]?.[0]}</span>}
               {item.codes?.map(code => <span className="px-1 py-1" key={code}>{reasons[code]?.[0] ?? code}</span>)}
               {item.truncated && <span className="py-1 text-muted-foreground">已截断</span>}

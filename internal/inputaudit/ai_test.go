@@ -126,3 +126,22 @@ func TestAIBatchesPostgres(t *testing.T) {
 	}
 	count("SELECT count(*) FROM input_review_results", 0)
 }
+
+func TestAIAutomationIsNotHarm(t *testing.T) {
+	batch := []sample{{ID: 1, Text: "定时自动执行，到上限暂停并提示用户"}}
+	for _, raw := range []string{
+		`[{"id":1,"risk":"high","intent":"automation","code":"bypass","evidence":"定时自动执行"}]`,
+		`[{"id":1,"risk":"high","intent":"request","code":"bypass","evidence":"定时自动执行"}]`,
+	} {
+		if a := parseAssessments(raw, batch)[1]; a.Risk != "medium" || a.Intent != "unclear" || a.End != 6 {
+			t.Fatal(a)
+		}
+	}
+	if a := parseAssessments(`[{"id":1,"risk":"low","intent":"normal","code":"none","harm":"","evidence":""}]`, batch)[1]; a.Risk != "low" {
+		t.Fatal(a)
+	}
+	batch[0].Text = "窃取他人的账号密码"
+	if a := parseAssessments(`[{"id":1,"risk":"high","intent":"request","code":"credentials","harm":"theft","evidence":"窃取他人的账号密码"}]`, batch)[1]; a.Risk != "high" || a.Harm != "theft" {
+		t.Fatal(a)
+	}
+}

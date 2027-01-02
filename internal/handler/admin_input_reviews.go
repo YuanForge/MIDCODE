@@ -21,10 +21,15 @@ import (
 	"github.com/lib/pq"
 )
 
-// Use the same classification in counts, detail access and decision writes.
-// Only a completed uncertain assessment is eligible for manual review.
-// Never conceal a confirmed violation or infer one from a model prediction.
-const inputNeedsReview = `r.ai_state='done' AND r.ai->>'risk'='medium' AND r.ai->>'intent'='unclear'`
+// Legacy automation-only predictions lack a harm assessment. Keep their
+// evidence and original audit data, but present them as uncertain everywhere.
+const legacyAutomation = `r.ai->>'risk'='high' AND r.ai->>'intent'='automation'`
+const inputRisk = `CASE WHEN ` + legacyAutomation + ` THEN 'medium' ELSE r.ai->>'risk' END`
+const inputNeedsReview = `r.ai_state='done' AND ((r.ai->>'risk'='medium' AND r.ai->>'intent'='unclear') OR (` + legacyAutomation + `))`
+
+// High risk stays separate from the queue. An administrator can override it.
+const inputCanDecide = `(` + inputNeedsReview + `) OR (r.ai_state='done' AND r.ai->>'risk'='high' AND r.ai->>'intent'='request')`
+
 const inputReviewStatus = `CASE
  WHEN r.slot IS NULL THEN 'pending'
  WHEN r.decision='violation' THEN 'violation'
@@ -41,7 +46,7 @@ const reviewOrder = `CASE status WHEN 'flagged' THEN 0 WHEN 'high' THEN 1 ELSE 2
 // Lists contain metadata only. Select the original input separately after
 // checking that the record is still visible and within its retention period.
 const inputReviewListSQL = `WITH classified AS MATERIALIZED (
- SELECT i.user_id,i.corr_id,i.part,i.created_at,i.truncated,r.slot,r.codes,r.ai_state,r.ai->>'risk' AS risk,r.ai->>'code' AS ai_code,
+ SELECT i.user_id,i.corr_id,i.part,i.created_at,i.truncated,r.slot,r.codes,r.ai_state,` + inputRisk + ` AS risk,r.ai->>'code' AS ai_code,
  ` + inputReviewStatus + ` AS status
  FROM recent_user_inputs i LEFT JOIN input_review_results r USING(corr_id,part)
 ), records AS (
@@ -138,10 +143,12 @@ func AdminInputDetail(c *gin.Context) {
 	var codes pq.StringArray
 	var decision, note, aiState string
 	var rawAI []byte
+	var canDecide bool
 	var reviewer, version int64
 	var reviewed *time.Time
-	err := db.Engine.DB().DB.QueryRowContext(ctx, `SELECT i.user_id,i.input_text,i.created_at+interval '24 hours',r.codes,coalesce(r.decision,''),coalesce(r.note,''),coalesce(r.reviewer,0),r.reviewed_at,coalesce(r.revision,0),coalesce(r.ai_state,''),r.ai
- FROM recent_user_inputs i LEFT JOIN input_review_results r USING(corr_id,part) WHERE i.corr_id=$1 AND i.part=$2 AND (`+inputReviewStatus+`)<>'hidden'`, id.String(), part).Scan(&uid, &text, &expires, &codes, &decision, &note, &reviewer, &reviewed, &version, &aiState, &rawAI)
+	err := db.Engine.DB().DB.QueryRowContext(ctx, `SELECT i.user_id,i.input_text,i.created_at+interval '24 hours',r.codes,coalesce(r.decision,''),coalesce(r.note,''),coalesce(r.reviewer,0),r.reviewed_at,coalesce(r.revision,0),coalesce(r.ai_state,''),CASE WHEN `+legacyAutomation+` THEN r.ai || '{"risk":"medium","intent":"unclear"}'::jsonb ELSE r.ai END,
+ coalesce((`+inputCanDecide+`),false)
+ FROM recent_user_inputs i LEFT JOIN input_review_results r USING(corr_id,part) WHERE i.corr_id=$1 AND i.part=$2 AND (`+inputReviewStatus+`)<>'hidden'`, id.String(), part).Scan(&uid, &text, &expires, &codes, &decision, &note, &reviewer, &reviewed, &version, &aiState, &rawAI, &canDecide)
 	if errors.Is(err, sql.ErrNoRows) {
 		c.JSON(404, gin.H{"error": "记录已隐藏、不存在或已超过 24 小时"})
 		return
@@ -164,7 +171,7 @@ func AdminInputDetail(c *gin.Context) {
 	if len(rawAI) > 0 && json.Unmarshal(rawAI, &ai) != nil {
 		ai = nil
 	}
-	c.JSON(200, gin.H{"text": text, "expires": expires, "ai_state": aiState, "ai": ai, "hits": inputaudit.LocateReview(text, codes, ai), "codes": []string(codes), "decision": decision, "note": note, "reviewer": reviewer, "reviewed_at": reviewed, "revision": version})
+	c.JSON(200, gin.H{"text": text, "expires": expires, "ai_state": aiState, "can_decide": canDecide, "ai": ai, "hits": inputaudit.LocateReview(text, codes, ai), "codes": []string(codes), "decision": decision, "note": note, "reviewer": reviewer, "reviewed_at": reviewed, "revision": version})
 }
 
 // A review is an annotation only. Never change user permissions or billing.
@@ -195,7 +202,7 @@ func AdminReviewDecision(c *gin.Context) {
  UPDATE input_review_results r SET decision=CASE WHEN $3='flagged' THEN '' ELSE $3 END,
  note=$4,reviewer=$5,reviewed_at=statement_timestamp(),revision=r.revision+1
  FROM recent_user_inputs i WHERE r.corr_id=$1 AND r.part=$2 AND (i.corr_id,i.part)=(r.corr_id,r.part)
- AND (`+inputNeedsReview+`) AND r.revision=$6 RETURNING i.user_id,r.corr_id,r.part,r.revision
+ AND (`+inputCanDecide+`) AND r.revision=$6 RETURNING i.user_id,r.corr_id,r.part,r.revision
  ), logged AS (
  INSERT INTO admin_audit_logs(admin_id,action,resource_type,resource_id,summary,detail,ip,created_at)
  SELECT $5,'review','input_review',user_id,'更新输入复核结论',jsonb_build_object('corr_id',corr_id,'part',part,'revision',revision),$7,now() FROM saved RETURNING id
