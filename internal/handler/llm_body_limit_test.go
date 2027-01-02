@@ -66,7 +66,7 @@ func (cr *countingReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func TestLLMRequestBodyLimitRejectsOver50MiB(t *testing.T) {
+func TestLLMRequestBodyLimitRejectsOver95MiB(t *testing.T) {
 	setupLargeLLMLimiterTest(t)
 
 	prefix := []byte(`{"input":"`)
@@ -107,15 +107,15 @@ func TestLLMRequestBodyLimitRejectsOver50MiB(t *testing.T) {
 				if w.Code != http.StatusRequestEntityTooLarge {
 					t.Fatalf("expected 413, got %d body=%s", w.Code, w.Body.String())
 				}
-				if !strings.Contains(w.Body.String(), "50MB") {
-					t.Fatalf("expected 50MB message in body, got %s", w.Body.String())
+				if !strings.Contains(w.Body.String(), "95MB") {
+					t.Fatalf("expected 95MB message in body, got %s", w.Body.String())
 				}
 			})
 		}
 	}
 }
 
-func TestLLMRequestBodyLimitAllowsExact50MiB(t *testing.T) {
+func TestLLMRequestBodyLimitAllowsExact95MiB(t *testing.T) {
 	setupLargeLLMLimiterTest(t)
 
 	prefix := []byte(`{"input":"`)
@@ -126,27 +126,27 @@ func TestLLMRequestBodyLimitAllowsExact50MiB(t *testing.T) {
 		t.Fatalf("bad exact payload len=%d", len(exact))
 	}
 
-	t.Run("responses_exact_50mib_not_413", func(t *testing.T) {
+	t.Run("responses_exact_95mib_not_413", func(t *testing.T) {
 		c, w := newTestLLMContextForUser(http.MethodPost, "/v1/responses", exact, int64(len(exact)), 201)
 		ResponsesProxy(c)
-		// Missing model returns 400 after passing 50MiB limit, large-body guard, and JSON decode.
+		// Missing model returns 400 after passing 95MiB limit, large-body guard, and JSON decode.
 		if w.Code != http.StatusBadRequest {
-			t.Fatalf("expected 400 after passing 50MiB limit, got %d body=%s", w.Code, w.Body.String())
+			t.Fatalf("expected 400 after passing 95MiB limit, got %d body=%s", w.Code, w.Body.String())
 		}
 	})
 
-	t.Run("gemini_native_exact_50mib_not_413_after_injection", func(t *testing.T) {
+	t.Run("gemini_native_exact_95mib_not_413_after_injection", func(t *testing.T) {
 		c, w := newTestLLMContextForUser(http.MethodPost, "/v1beta/models/:generateContent", exact, int64(len(exact)), 202)
 		c.Params = gin.Params{{Key: "path", Value: "/:generateContent"}}
 		GeminiNativeProxy(c)
-		// Empty model name returns 400 from llmProxy after GeminiNativeProxy passes 50MiB check.
+		// Empty model name returns 400 from llmProxy after GeminiNativeProxy passes 95MiB check.
 		if w.Code != http.StatusBadRequest {
-			t.Fatalf("expected 400 after passing 50MiB limit, got %d body=%s", w.Code, w.Body.String())
+			t.Fatalf("expected 400 after passing 95MiB limit, got %d body=%s", w.Code, w.Body.String())
 		}
 	})
 }
 
-func TestOpenAIImageRoutesExemptFromLLM50MiBLimit(t *testing.T) {
+func TestOpenAIImageRoutesExemptFromLLM95MiBLimit(t *testing.T) {
 	setupLargeLLMLimiterTest(t)
 
 	prefix := []byte(`{"prompt":"`)
@@ -158,7 +158,7 @@ func TestOpenAIImageRoutesExemptFromLLM50MiBLimit(t *testing.T) {
 	CreateOpenAIImageGenerations(c)
 	// Missing model returns 400, NOT 413 or 429.
 	if w.Code == http.StatusRequestEntityTooLarge || w.Code == http.StatusTooManyRequests {
-		t.Fatalf("image route should not be rejected by 50MiB LLM cap: status=%d body=%s", w.Code, w.Body.String())
+		t.Fatalf("image route should not be rejected by 95MiB LLM cap: status=%d body=%s", w.Code, w.Body.String())
 	}
 	var resp map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
@@ -389,7 +389,7 @@ func TestLargeLLMBodyLocalFallbackWhenRedisUnavailable(t *testing.T) {
 	}
 }
 
-func TestResponsesCompactExemptFrom50MiBAndLargeBodyGuard(t *testing.T) {
+func TestResponsesCompactExemptFrom95MiBAndLargeBodyGuard(t *testing.T) {
 	mr, limiter := setupLargeLLMLimiterTest(t)
 	mr.SetTime(time.Unix(1700000000, 0))
 
@@ -411,15 +411,15 @@ func TestResponsesCompactExemptFrom50MiBAndLargeBodyGuard(t *testing.T) {
 		name string
 		cl   int64
 	}{
-		{"declared_over_50mib", int64(len(oversized))},
-		{"chunked_over_50mib", -1},
+		{"declared_over_95mib", int64(len(oversized))},
+		{"chunked_over_95mib", -1},
 	} {
 		t.Run(mode.name, func(t *testing.T) {
 			c, w := newTestLLMContextForUser(http.MethodPost, "/v1/responses/compact", oversized, mode.cl, 901)
 			ResponsesCompactProxy(c)
 			// Missing model returns 400 after passing body read; never 413 or 429.
 			if w.Code != http.StatusBadRequest {
-				t.Fatalf("compact should be exempt from 50MiB cap and large-body guard: status=%d body=%s", w.Code, w.Body.String())
+				t.Fatalf("compact should be exempt from 95MiB cap and large-body guard: status=%d body=%s", w.Code, w.Body.String())
 			}
 		})
 	}

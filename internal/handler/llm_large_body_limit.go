@@ -149,6 +149,8 @@ func (l *largeLLMLimiter) acquire(c *gin.Context) (func(), *largeLLMBodyLimitErr
 		}
 	}
 
+	log.Printf("[llm-large-body] accepted subject=%s route=%s content_length=%d in_flight=%d",
+		largeLLMSubjectKey(c), largeLLMRouteName(c), c.Request.ContentLength, len(l.sem))
 	return release, nil
 }
 
@@ -251,7 +253,7 @@ func (g *largeLLMBodyGuardReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// prepareLLMBodyReader enforces the hard 50 MiB LLM request body ceiling and
+// prepareLLMBodyReader enforces the hard 95 MiB LLM request body ceiling and
 // applies the >32 MiB per-user frequency + per-node concurrency guard before
 // reading declared large bodies or mid-stream as chunked bodies cross 32 MiB.
 func prepareLLMBodyReader(c *gin.Context, bodyLimit int64) (io.Reader, func(), int, *largeLLMBodyLimitError) {

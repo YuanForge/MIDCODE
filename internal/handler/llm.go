@@ -39,8 +39,8 @@ const (
 	maxPoolKeyAuthRetries     = 8
 	llmRouteContextKey        = "llm_route"
 	llmBodyLimitCheckedKey    = "llm_body_limit_checked"
-	maxLLMRequestBodyBytes    = int64(50 << 20)
-	llmRequestTooLargeMessage = "请求体超过 50MB 限制，请减少上下文或压缩图片后重试"
+	maxLLMRequestBodyBytes    = int64(95 << 20)
+	llmRequestTooLargeMessage = "请求体超过 95MB 限制，请减少上下文或压缩图片后重试"
 )
 
 func isMaxBytesError(err error) bool {
