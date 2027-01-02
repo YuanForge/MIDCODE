@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"fanapi/internal/model"
@@ -21,13 +22,33 @@ func ClaudeCountTokens(c *gin.Context) {
 	fail := func(status int, kind, message string) {
 		c.JSON(status, gin.H{"type": "error", "error": gin.H{"type": kind, "message": message}})
 	}
-	if c.Request.ContentLength > maxLLMRequestBodyBytes {
+	bodyReader, releaseLarge, limitStatus, limitErr := prepareLLMBodyReader(c, maxLLMRequestBodyBytes)
+	defer releaseLarge()
+	if limitStatus == http.StatusRequestEntityTooLarge {
 		fail(http.StatusRequestEntityTooLarge, "invalid_request_error", llmRequestTooLargeMessage)
 		return
 	}
+	if limitStatus == http.StatusTooManyRequests && limitErr != nil {
+		retryAfter := limitErr.RetryAfter
+		if retryAfter < 1 {
+			retryAfter = 1
+		}
+		c.Header("Retry-After", strconv.Itoa(retryAfter))
+		fail(http.StatusTooManyRequests, "rate_limit_error", limitErr.Message)
+		return
+	}
 	var data map[string]interface{}
-	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, maxLLMRequestBodyBytes))
+	dec := json.NewDecoder(bodyReader)
 	if err := dec.Decode(&data); err != nil {
+		if rateErr, ok := asLargeLLMBodyLimitError(err); ok {
+			retryAfter := rateErr.RetryAfter
+			if retryAfter < 1 {
+				retryAfter = 1
+			}
+			c.Header("Retry-After", strconv.Itoa(retryAfter))
+			fail(http.StatusTooManyRequests, "rate_limit_error", rateErr.Message)
+			return
+		}
 		if isMaxBytesError(err) {
 			fail(http.StatusRequestEntityTooLarge, "invalid_request_error", llmRequestTooLargeMessage)
 			return

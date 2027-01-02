@@ -39,8 +39,8 @@ const (
 	maxPoolKeyAuthRetries     = 8
 	llmRouteContextKey        = "llm_route"
 	llmBodyLimitCheckedKey    = "llm_body_limit_checked"
-	maxLLMRequestBodyBytes    = int64(32 << 20)
-	llmRequestTooLargeMessage = "请求体超过 32MB 限制，请减少上下文或压缩图片后重试"
+	maxLLMRequestBodyBytes    = int64(50 << 20)
+	llmRequestTooLargeMessage = "请求体超过 50MB 限制，请减少上下文或压缩图片后重试"
 )
 
 func isMaxBytesError(err error) bool {
@@ -220,16 +220,22 @@ func GeminiNativeProxy(c *gin.Context) {
 	isStream := strings.HasPrefix(action, "streamGenerateContent") || c.Query("alt") == "sse"
 
 	// 读取请求体，注入 model 和 stream 字段后替换
-	if c.Request.ContentLength > maxLLMRequestBodyBytes {
+	nativeBody, releaseLarge, limitStatus, limitErr := prepareLLMBodyReader(c, maxLLMRequestBodyBytes)
+	defer releaseLarge()
+	if limitStatus == http.StatusRequestEntityTooLarge {
 		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": llmRequestTooLargeMessage})
 		return
 	}
-	var nativeBody io.Reader = c.Request.Body
-	if c.Request.Body != nil {
-		nativeBody = http.MaxBytesReader(c.Writer, c.Request.Body, maxLLMRequestBodyBytes)
+	if limitStatus == http.StatusTooManyRequests && limitErr != nil {
+		writeLargeLLMBodyLimitError(c, limitErr)
+		return
 	}
 	bodyBytes, err := io.ReadAll(nativeBody)
 	if err != nil {
+		if rateErr, ok := asLargeLLMBodyLimitError(err); ok {
+			writeLargeLLMBodyLimitError(c, rateErr)
+			return
+		}
 		if isMaxBytesError(err) {
 			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": llmRequestTooLargeMessage})
 			return
@@ -349,19 +355,25 @@ func llmProxy(c *gin.Context) {
 	isResponsesCompact := responsesOperation == responsesOperationCompact
 
 	bodyLimit := llmRequestBodyLimit(c)
-	if bodyLimit > 0 && c.Request.ContentLength > bodyLimit {
+	rawBodyReader, releaseLarge, limitStatus, limitErr := prepareLLMBodyReader(c, bodyLimit)
+	defer releaseLarge()
+	if limitStatus == http.StatusRequestEntityTooLarge {
 		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": llmRequestTooLargeMessage})
 		return
 	}
-	var rawBodyReader io.Reader = c.Request.Body
-	if bodyLimit > 0 && c.Request.Body != nil {
-		rawBodyReader = http.MaxBytesReader(c.Writer, c.Request.Body, bodyLimit)
+	if limitStatus == http.StatusTooManyRequests && limitErr != nil {
+		writeLargeLLMBodyLimitError(c, limitErr)
+		return
 	}
 	reader := ingressReader{Reader: rawBodyReader}
 	bodyBytes, err := readLLMBody(&reader, c.Request.ContentLength)
 	performance.readDone, performance.requestBytes = time.Now(), len(bodyBytes)
 	performance.ingress = ingressStages(c, performance, &reader)
 	if err != nil {
+		if rateErr, ok := asLargeLLMBodyLimitError(err); ok {
+			writeLargeLLMBodyLimitError(c, rateErr)
+			return
+		}
 		if isMaxBytesError(err) {
 			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": llmRequestTooLargeMessage})
 			return
@@ -510,7 +522,7 @@ func llmProxy(c *gin.Context) {
 // Keep one buffer for common, known-size prompts. The length is a bounded
 // allocation hint only. Read through EOF even if the declared length is wrong.
 func readLLMBody(r io.Reader, size int64) ([]byte, error) {
-	if size < 32<<10 || size > 16<<20 {
+	if size < 32<<10 || size > maxLLMRequestBodyBytes {
 		return io.ReadAll(r)
 	}
 	var buf bytes.Buffer
