@@ -257,6 +257,9 @@ func (g *largeLLMBodyGuardReader) Read(p []byte) (int, error) {
 func prepareLLMBodyReader(c *gin.Context, bodyLimit int64) (io.Reader, func(), int, *largeLLMBodyLimitError) {
 	noop := func() {}
 	if bodyLimit <= 0 {
+		if c.Request.Body == nil {
+			return http.NoBody, noop, 0, nil
+		}
 		return c.Request.Body, noop, 0, nil
 	}
 	if c.Request.ContentLength > bodyLimit {

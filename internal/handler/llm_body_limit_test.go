@@ -80,7 +80,6 @@ func TestLLMRequestBodyLimitRejectsOver50MiB(t *testing.T) {
 		param   gin.Param
 	}{
 		{"responses", "/v1/responses", ResponsesProxy, gin.Param{}},
-		{"responses_compact", "/v1/responses/compact", ResponsesCompactProxy, gin.Param{}},
 		{"chat_completions", "/v1/chat/completions", LLMProxy, gin.Param{}},
 		{"messages", "/v1/messages", ClaudeProxy, gin.Param{}},
 		{"gemini", "/v1/gemini", GeminiProxy, gin.Param{}},
@@ -214,7 +213,7 @@ func TestLargeLLMBodyPerUserRollingWindowAndZeroReadOnReject(t *testing.T) {
 		handler gin.HandlerFunc
 	}{
 		{"/v1/responses", ResponsesProxy},
-		{"/v1/responses/compact", ResponsesCompactProxy},
+		{"/v1/messages", ClaudeProxy},
 		{"/v1/chat/completions", LLMProxy},
 	} {
 		mr.SetTime(start.Add(time.Duration(i*5) * time.Second))
@@ -246,6 +245,13 @@ func TestLargeLLMBodyPerUserRollingWindowAndZeroReadOnReject(t *testing.T) {
 	ClaudeCountTokens(cCT)
 	if wCT.Code != http.StatusTooManyRequests || !strings.Contains(wCT.Body.String(), "rate_limit_error") {
 		t.Fatalf("count_tokens expected 429 rate_limit_error, got %d body=%s", wCT.Code, wCT.Body.String())
+	}
+
+	// /v1/responses/compact stays exempt even after user 501 is rate-limited on regular LLM routes.
+	cCompact, wCompact := newTestLLMContextForUser(http.MethodPost, "/v1/responses/compact", smallInvalidModel, declaredLarge, 501)
+	ResponsesCompactProxy(cCompact)
+	if wCompact.Code != http.StatusBadRequest {
+		t.Fatalf("responses/compact should bypass rate limit, got %d body=%s", wCompact.Code, wCompact.Body.String())
 	}
 
 	// Different user is unaffected.
@@ -380,5 +386,41 @@ func TestLargeLLMBodyLocalFallbackWhenRedisUnavailable(t *testing.T) {
 	ResponsesProxy(c5)
 	if w5.Code != http.StatusBadRequest {
 		t.Fatalf("fallback after window expiry: expected 400, got %d body=%s", w5.Code, w5.Body.String())
+	}
+}
+
+func TestResponsesCompactExemptFrom50MiBAndLargeBodyGuard(t *testing.T) {
+	mr, limiter := setupLargeLLMLimiterTest(t)
+	mr.SetTime(time.Unix(1700000000, 0))
+
+	// Saturate all 4 concurrency slots so any guarded route would return 429.
+	for i := 0; i < cap(limiter.sem); i++ {
+		limiter.sem <- struct{}{}
+	}
+	defer func() {
+		for i := 0; i < cap(limiter.sem); i++ {
+			<-limiter.sem
+		}
+	}()
+
+	prefix := []byte(`{"input":"`)
+	suffix := []byte(`"}`)
+	oversized := append(append(prefix, bytes.Repeat([]byte("c"), int(maxLLMRequestBodyBytes)+1024)...), suffix...)
+
+	for _, mode := range []struct {
+		name string
+		cl   int64
+	}{
+		{"declared_over_50mib", int64(len(oversized))},
+		{"chunked_over_50mib", -1},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			c, w := newTestLLMContextForUser(http.MethodPost, "/v1/responses/compact", oversized, mode.cl, 901)
+			ResponsesCompactProxy(c)
+			// Missing model returns 400 after passing body read; never 413 or 429.
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("compact should be exempt from 50MiB cap and large-body guard: status=%d body=%s", w.Code, w.Body.String())
+			}
+		})
 	}
 }

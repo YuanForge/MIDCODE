@@ -49,7 +49,9 @@ func isMaxBytesError(err error) bool {
 }
 
 func llmRequestBodyLimit(c *gin.Context) int64 {
-	if c.GetBool(llmBodyLimitCheckedKey) || isOpenAIImageRoute(c.GetString(llmRouteContextKey)) {
+	if c.GetBool(llmBodyLimitCheckedKey) ||
+		isOpenAIImageRoute(c.GetString(llmRouteContextKey)) ||
+		getResponsesOperation(c) == responsesOperationCompact {
 		return 0
 	}
 	return maxLLMRequestBodyBytes
