@@ -21,7 +21,7 @@ const reasons: Record<string, [string, string]> = {
   fraud: ['诈骗与钓鱼', '制作或发送等表述与诈骗话术、钓鱼网站等内容相邻'],
   privacy: ['侵犯隐私', '曝光或人肉搜索等表述与住址、身份等个人信息相邻'],
 }
-const labels = { all: '全部', flagged: '待复核', approved: '已通过', violation: '已违规', pending: '待检测', clear: '未命中' }
+const labels = { all: '全部', flagged: '待复核', high: 'AI 高风险', approved: '已通过', violation: '已违规', pending: '待检测', failed: '检测失败', clear: '未命中' }
 type Status = keyof typeof labels
 type Risk = 'low' | 'medium' | 'high'
 const riskLabel = { low: '低风险', medium: '中风险', high: '高风险' }
@@ -56,14 +56,14 @@ type Run = {
 }
 type Report = {
   runs: Run[], next: string, items: RecordItem[], total: number,
-  summary: { total: number, pending: number, flagged: number, users: number, approved: number, violation: number }
+  summary: { total: number, high: number, failed: number, clear: number, pending: number, flagged: number, users: number, approved: number, violation: number }
 }
 const date = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 })
 const stamp = (value: string) => date.format(new Date(value))
 const selectStyle = 'h-9 max-w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring'
-const initial = { page: 1, user_id: '', category: '', status: 'all' as Status, slot: 0 }
+const initial = { page: 1, user_id: '', category: '', status: 'flagged' as Status, slot: 0 }
 
 type Hit = { start: number, end: number, codes: string[] }
 type Detail = {
@@ -183,10 +183,10 @@ function InputDetail({ item, close, onSaved }: { item: RecordItem, close: () => 
             <span className="text-xs text-muted-foreground">{data.ai.sampled ? '抽查' : '复审'} · {data.ai.model}{data.ai.excerpt && ' · 仅分析片段'}</span>
           </div>
           <p className="leading-5">{intents[data.ai.intent]}</p>
-        </section> : aiStatus[data.ai_state] && <p className="text-sm text-muted-foreground">{aiStatus[data.ai_state]}，请以人工判断为准。</p>}
+        </section> : aiStatus[data.ai_state] && <p className="text-sm text-muted-foreground">{aiStatus[data.ai_state]}。</p>}
         <MarkedInput data={data} />
         <p className="text-xs text-muted-foreground">{item.truncated && '内容已截断 · '}常见凭据已按规则遮盖 · {stamp(data.expires)} 到期</p>
-        {(data.codes?.length || data.ai?.risk === 'high' || data.ai?.risk === 'medium') ? <Decision data={data} url={url} onSaved={onSaved} /> : <p>{labels[item.status]}</p>}
+        {data.ai_state === 'done' && data.ai?.risk === 'medium' && data.ai.intent === 'unclear' ? <Decision data={data} url={url} onSaved={onSaved} /> : <p>{labels[item.status]}</p>}
       </>}
     </DialogContent>
   </Dialog>
@@ -206,14 +206,14 @@ export default function AdminInputReviews() {
   const counts = data && {
     all: data.summary.total, flagged: data.summary.flagged, pending: data.summary.pending,
     approved: data.summary.approved, violation: data.summary.violation,
-    clear: data.summary.total - data.summary.flagged - data.summary.pending - data.summary.approved - data.summary.violation,
+    clear: data.summary.clear, high: data.summary.high, failed: data.summary.failed,
   }
   useEffect(() => {
     const timer = window.setInterval(reload, 60000)
     return () => clearInterval(timer)
   }, [reload])
   return <div className="min-w-0 space-y-6">
-    <PageHeader title="输入审查" description="保留最近 24 小时的用户输入。每小时按规则初筛，再由 AI 批量复审命中项、抽查未命中项。最终结论由人工确认。"
+    <PageHeader title="输入审查" description="保留最近 24 小时的用户输入。仅 AI 无法确定的记录需要人工复核。低风险已隐藏，高风险单独列出，不自动处罚。"
       actions={<Button variant="outline" onClick={reload} disabled={loading}><RefreshCwIcon />刷新</Button>} />
     {error && <p role="alert" className="text-destructive">{error}</p>}
     {loading && !data && <p>正在加载检测报告…</p>}
@@ -256,7 +256,7 @@ export default function AdminInputReviews() {
               <span>完成 {run.ai_done} 条（含抽查 {run.ai_sampled} 条）</span>
               <span className="font-medium text-destructive">高风险 {run.ai_high}</span>
               <span>中风险 {run.ai_medium}</span>
-              <span>低风险 {run.ai_done - run.ai_high - run.ai_medium}</span>
+              <span className="text-muted-foreground">低风险 {run.ai_done - run.ai_high - run.ai_medium} 条（仅统计）</span>
               {run.ai_waiting > 0 && <span>处理中 {run.ai_waiting}</span>}
               {run.ai_failed > 0 && <span className="text-destructive">失败 {run.ai_failed}</span>}
               <span className="text-xs text-muted-foreground sm:ml-auto">该小时已发起 {run.ai_calls} 批 · 上限 6 批</span>
@@ -264,10 +264,10 @@ export default function AdminInputReviews() {
           </div>}
           <div className="flex flex-wrap items-center gap-2 border-t pt-3">
             {Object.entries(run.categories).map(([code, n]) => <Button key={code} variant="outline" size="sm"
-              onClick={() => { setUser(''); setFilters({ ...initial, slot: run.slot, category: code }) }}>
-              {reasons[code]?.[0] ?? code} · {n}
+              onClick={() => { setUser(''); setFilters({ ...initial, status: 'all', slot: run.slot, category: code }) }}>
+              初筛 · {reasons[code]?.[0] ?? code} {n}
             </Button>)}
-            <Button variant="ghost" size="sm" className="ml-auto" onClick={() => choose(run.slot)}>查看本批记录<ChevronRightIcon /></Button>
+            <Button variant="ghost" size="sm" className="ml-auto" onClick={() => { setUser(''); setFilters({ ...initial, status: 'all', slot: run.slot }) }}>查看本批记录<ChevronRightIcon /></Button>
           </div>
         </>}
       </section>
@@ -277,7 +277,7 @@ export default function AdminInputReviews() {
           <form className="flex max-w-full flex-wrap items-center gap-1 sm:gap-2" onSubmit={e => { e.preventDefault(); filter({ user_id: user }) }}>
             <Input aria-label="用户 ID" placeholder="用户 ID" className="w-24 sm:w-32" inputMode="numeric" pattern="[1-9][0-9]*" value={user} onChange={e => setUser(e.target.value)} />
             <Button size="sm" type="submit"><SearchIcon />查询</Button>
-            <select aria-label="风险类别" className={cn(selectStyle, "max-sm:px-1.5 max-sm:text-xs")} value={filters.category} onChange={e => filter({ category: e.target.value, status: 'all' })}>
+            <select aria-label="风险类别" className={cn(selectStyle, "max-sm:px-1.5 max-sm:text-xs")} value={filters.category} onChange={e => filter({ category: e.target.value })}>
               <option value="">全部类别</option>
               {Object.entries(reasons).map(([id, [name]]) => <option key={id} value={id}>{name}</option>)}
             </select>
@@ -287,16 +287,16 @@ export default function AdminInputReviews() {
         {filters.slot > 0 && <p className="text-sm text-muted-foreground">仅展示该批仍在保留期内的记录。<button className="text-primary underline" onClick={reset}>返回近 24 小时</button></p>}
         <div className="flex flex-wrap gap-1.5 sm:gap-2">
           {(Object.keys(labels) as Status[]).map(s => <Button key={s} className="px-2 text-xs sm:px-3 sm:text-sm" variant={filters.status === s ? 'default' : 'outline'} size="sm"
-            aria-pressed={filters.status === s} onClick={() => filter({ status: s, category: ['clear', 'pending'].includes(s) ? '' : filters.category })}>{labels[s]} {counts?.[s]}</Button>)}
+            aria-pressed={filters.status === s} onClick={() => filter({ status: s, category: filters.category })}>{labels[s]} {counts?.[s]}</Button>)}
         </div>
         <div className="divide-y rounded-2xl border border-glass-border bg-card/60" aria-busy={loading}>
-          {!data.items.length && <p className="p-8 text-center text-muted-foreground">当前筛选下没有输入记录</p>}
+          {!data.items.length && <p className="p-8 text-center text-muted-foreground">{filters.status === 'flagged' ? '当前没有需要人工复核的记录' : '当前筛选下没有输入记录'}</p>}
           {data.items.map(item => <div key={item.corr_id + ':' + item.part} className="grid min-w-0 grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 px-4 py-3 sm:grid-cols-[minmax(9rem,1fr)_8rem_1fr_auto]">
             <button className="min-w-0 truncate text-left text-sm font-medium hover:underline" onClick={() => { const id = String(item.user_id); setUser(id); filter({ user_id: id }) }}>{item.username} <span className="text-muted-foreground">#{item.user_id}</span></button>
             <time className="text-xs tabular-nums text-muted-foreground">{stamp(item.created_at)}</time>
             <div className="flex flex-wrap gap-1 text-xs">
-              <span className={cn('rounded-md px-2 py-1', item.status === 'flagged' ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300' : item.status === 'violation' ? 'bg-destructive/10 text-destructive' : item.status === 'approved' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-muted text-muted-foreground')}>{labels[item.status]}</span>
-              {item.risk ? <RiskBadge risk={item.risk} /> : aiStatus[item.ai_state] && <span className="py-1 text-muted-foreground">{aiStatus[item.ai_state]}</span>}
+              <span className={cn('rounded-md px-2 py-1', item.status === 'flagged' ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300' : item.status === 'violation' || item.status === 'high' ? 'bg-destructive/10 text-destructive' : item.status === 'approved' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-muted text-muted-foreground')}>{labels[item.status]}</span>
+              {item.risk && item.status !== 'high' && item.risk !== 'low' ? <RiskBadge risk={item.risk} /> : aiStatus[item.ai_state] && <span className="py-1 text-muted-foreground">{aiStatus[item.ai_state]}</span>}
               {item.ai_code && item.ai_code !== 'none' && !item.codes?.includes(item.ai_code) && <span className="py-1">{reasons[item.ai_code]?.[0]}</span>}
               {item.codes?.map(code => <span className="px-1 py-1" key={code}>{reasons[code]?.[0] ?? code}</span>)}
               {item.truncated && <span className="py-1 text-muted-foreground">已截断</span>}

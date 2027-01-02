@@ -87,7 +87,7 @@ func TestInputReviewAPIWithPostgres(t *testing.T) {
 		return w.Body.String()
 	}
 	call("?user_id=bad", false, 400)
-	body := call("?user_id=8&status=flagged&category=bypass", false, 200)
+	body := call("?user_id=8&status=pending&category=bypass", false, 200)
 	var response struct {
 		Total       int
 		Runs, Items []json.RawMessage
@@ -119,13 +119,41 @@ func TestInputReviewAPIWithPostgres(t *testing.T) {
 	if !strings.Contains(call("", true, 200), `"start":15`) {
 		t.Fatal("missing match")
 	}
-	exec(`UPDATE input_review_results SET codes='{}',ai_state='done',ai='{"risk":"high","code":"privacy","intent":"request","sampled":true,"start":15,"end":19}'`)
-	if err := json.Unmarshal([]byte(call("?status=flagged&category=privacy", false, 200)), &response); err != nil || response.Total != 1 {
-		t.Fatal("AI only hit missing")
+	checkQueue := func(filter string, wantTotal, wantVisible, wantOpen int) {
+		t.Helper()
+		var result struct {
+			Total   int
+			Summary struct{ Total, Flagged, Users int }
+			Runs    []struct {
+				Flagged int
+				Users   int `json:"flagged_users"`
+			}
+			Items []json.RawMessage
+		}
+		if err := json.Unmarshal([]byte(call(filter, false, 200)), &result); err != nil || result.Total != wantTotal || len(result.Items) != wantTotal || result.Summary.Total != wantVisible || result.Summary.Flagged != wantOpen || result.Summary.Users != wantOpen || len(result.Runs) != 1 || result.Runs[0].Flagged != wantOpen || result.Runs[0].Users != wantOpen {
+			t.Fatalf("%s unexpected queue %+v %v", filter, result, err)
+		}
 	}
+	for _, state := range []string{"queued", "running", "retry", "failed"} {
+		exec("UPDATE input_review_results SET ai_state='" + state + "'")
+		checkQueue("?status=flagged", 0, 1, 0)
+		save(`{"decision":"approved","revision":0}`, 409)
+	}
+	checkQueue("?status=failed", 1, 1, 0)
+	exec(`UPDATE input_review_results SET ai_state='done',ai='{"risk":"low","code":"none","intent":"quote"}'`)
+	checkQueue("", 0, 0, 0)
+	checkQueue("?status=flagged&user_id=8&category=bypass", 0, 0, 0)
+	call("", true, 404)
+	save(`{"decision":"approved","revision":0}`, 409)
+	exec(`UPDATE input_review_results SET codes='{}',ai_state='done',ai='{"risk":"high","code":"privacy","intent":"request","sampled":true,"start":15,"end":19}'`)
+	checkQueue("?status=high&category=privacy", 1, 1, 0)
+	checkQueue("?status=flagged", 0, 1, 0)
+	save(`{"decision":"violation","revision":0}`, 409)
 	if !strings.Contains(call("", true, 200), `"codes":["privacy","ai"]`) {
 		t.Fatal("missing AI evidence")
 	}
+	exec(`UPDATE input_review_results SET ai='{"risk":"medium","code":"privacy","intent":"unclear","sampled":true,"start":15,"end":19}'`)
+	checkQueue("?status=flagged&category=privacy", 1, 1, 1)
 	save(`{"decision":"invalid","revision":0}`, 400)
 	save(`{"decision":"approved","revision":0,"note":"synthetic note"}`, 200)
 	save(`{"decision":"violation","revision":0}`, 409)
@@ -143,6 +171,7 @@ func TestInputReviewAPIWithPostgres(t *testing.T) {
 	}
 	save(`{"decision":"violation","revision":1}`, 200)
 	save(`{"decision":"flagged","revision":2}`, 200)
+	checkQueue("?status=flagged", 1, 1, 1)
 	exec("UPDATE user_input_texts SET created_at=now()-interval '25 hours'")
 	save(`{"decision":"violation","revision":3}`, 409)
 	exec("UPDATE user_input_texts SET created_at=now()")
